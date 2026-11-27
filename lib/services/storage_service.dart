@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/meeting_note.dart';
+import 'gemini_service.dart';
 
 class ApiKeyEntry {
   final String id;
@@ -97,6 +98,7 @@ class StorageService {
     } else {
       await prefs.remove(_keyApiKey);
     }
+    GeminiService.clearQuotaCooldowns();
   }
 
   /// Ambil seluruh raw string API Key aktif secara berurutan

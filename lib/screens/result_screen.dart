@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/meeting_note.dart';
+import '../services/audio_export_service.dart';
 import '../services/docx_service.dart';
 import '../services/pdf_service.dart';
 import '../services/storage_service.dart';
@@ -1329,25 +1330,57 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    InkWell(
-                      onTap: _cyclePlaybackSpeed,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: _playbackSpeed > 1.0 ? const Color(0xFF0F291E) : const Color(0xFF262A34),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: () => AudioExportService.showAudioExportSheet(context, _note),
                           borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          _formatSpeedLabel(_playbackSpeed),
-                          style: TextStyle(
-                            color: _playbackSpeed > 1.0 ? const Color(0xFF10B981) : const Color(0xFFF1F5F9),
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            fontFamily: 'monospace',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF262A34),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.ios_share, size: 12, color: Color(0xFF38BDF8)),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Ekspor',
+                                  style: TextStyle(
+                                    color: Color(0xFFCBD5E1),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: _cyclePlaybackSpeed,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: _playbackSpeed > 1.0 ? const Color(0xFF0F291E) : const Color(0xFF262A34),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              _formatSpeedLabel(_playbackSpeed),
+                              style: TextStyle(
+                                color: _playbackSpeed > 1.0 ? const Color(0xFF10B981) : const Color(0xFFF1F5F9),
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

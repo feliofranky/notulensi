@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../models/meeting_note.dart';
+import '../services/audio_export_service.dart';
 import '../services/docx_service.dart';
 import '../services/pdf_service.dart';
 import '../services/storage_service.dart';
@@ -496,6 +497,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               if (val == 'copy') _copyWa(note);
                               if (val == 'word') DocxService.exportDocx(note, context);
                               if (val == 'pdf') PdfService.showPdfOptionsSheet(context, note);
+                              if (val == 'audio') AudioExportService.showAudioExportSheet(context, note);
                               if (val == 'delete') _deleteNote(note);
                             },
                             itemBuilder: (context) => [
@@ -542,6 +544,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ],
+                              if (note.audioPath != null && File(note.audioPath!).existsSync())
+                                const PopupMenuItem(
+                                  value: 'audio',
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.audio_file_outlined, size: 16, color: Color(0xFFFBBF24)),
+                                      SizedBox(width: 8),
+                                      Text('Ekspor / Bagikan Audio', style: TextStyle(color: Color(0xFFF1F5F9))),
+                                    ],
+                                  ),
+                                ),
                               const PopupMenuItem(
                                 value: 'delete',
                                 child: Row(

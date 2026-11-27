@@ -160,6 +160,23 @@ class MainActivity : FlutterActivity() {
                         result.error("SAVE_ERROR", e.message ?: "Gagal menyimpan file backup", null)
                     }
                 }
+                "saveAudioToDownloads" -> {
+                    val filePath = call.argument<String>("filePath")
+                    val fileName = call.argument<String>("fileName") ?: "HERZnote_Audio.m4a"
+                    val mimeType = call.argument<String>("mimeType") ?: "audio/mp4"
+                    if (filePath.isNullOrEmpty()) {
+                        result.error("INVALID_ARGS", "Path file audio kosong", null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val savedUri = saveFileToDownloads(filePath, fileName, mimeType)
+                            runOnUiThread { result.success(savedUri) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("SAVE_ERROR", e.message ?: "Gagal menyimpan file audio", null) }
+                        }
+                    }.start()
+                }
                 "pickBackupFile" -> {
                     if (pendingBackupPickResult != null) {
                         result.error("ALREADY_ACTIVE", "Pemilih file sedang terbuka", null)

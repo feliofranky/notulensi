@@ -85,6 +85,53 @@ class GeminiService {
   static const int _chunkSegmentSeconds = 45 * 60; // 45 menit/bagian (~86K token, aman di bawah 250K TPM)
   static const int _largeWavThresholdBytes = 90 * 1024 * 1024;
 
+  /// Cache status 429 sementara per pasangan (API Key + Model) agar fallback langsung loncat ke jalur sehat
+  static final Map<String, DateTime> _quotaCooldowns = {};
+
+  static void clearQuotaCooldowns() {
+    _quotaCooldowns.clear();
+  }
+
+  static String _cooldownKey(String apiKey, String model) => '$apiKey::$model';
+
+  static bool _isInCooldown(String apiKey, String model) {
+    final key = _cooldownKey(apiKey, model);
+    final until = _quotaCooldowns[key];
+    if (until == null) return false;
+    if (DateTime.now().isAfter(until)) {
+      _quotaCooldowns.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  static void _markCooldown(String apiKey, String model, String rawError) {
+    final parsed = _extractRetryDuration(rawError);
+    Duration cooldown;
+    if (parsed != null && parsed.inSeconds > 0 && parsed.inMinutes < 5) {
+      // Limit RPM/TPM sementara: cooldown sesuai durasi tunggu (minimal 45 detik)
+      cooldown = parsed.inSeconds < 45 ? const Duration(seconds: 45) : parsed;
+    } else {
+      // Kuota harian (RPD) habis: skip selama 15 menit pada sesi ini
+      cooldown = const Duration(minutes: 15);
+    }
+    _quotaCooldowns[_cooldownKey(apiKey, model)] = DateTime.now().add(cooldown);
+  }
+
+  static Duration? _extractRetryDuration(String raw) {
+    final match = RegExp(r'retry in\s+([0-9hms\.]+)', caseSensitive: false).firstMatch(raw);
+    if (match == null) return null;
+    final token = match.group(1) ?? '';
+    final hMatch = RegExp(r'(\d+)h').firstMatch(token);
+    final mMatch = RegExp(r'(\d+)m').firstMatch(token);
+    final sMatch = RegExp(r'(\d+(?:\.\d+)?)s').firstMatch(token);
+    final hours = int.tryParse(hMatch?.group(1) ?? '0') ?? 0;
+    final mins = int.tryParse(mMatch?.group(1) ?? '0') ?? 0;
+    final secs = double.tryParse(sMatch?.group(1) ?? '0')?.round() ?? 0;
+    final dur = Duration(hours: hours, minutes: mins, seconds: secs);
+    return dur.inSeconds > 0 ? dur : null;
+  }
+
   /// Uji keabsahan API Key dengan endpoint ringan /models (0 token)
   static Future<bool> testApiKey(String apiKey) async {
     final cleanKey = apiKey.replaceAll(RegExp(r'\s+'), '').trim();
@@ -342,9 +389,24 @@ class GeminiService {
     String? retryDelayHint;
     String lastSafeError = 'Gagal memproses audio. Silakan coba lagi.';
 
+    // Jaring pengaman: jika SEMUA kombinasi (key + model) sedang cooldown, reset cache agar tetap bisa probe ulang
+    final hasAnyReadyRoute = apiKeys.any(
+      (k) => fallbackModels.any((m) => !_isInCooldown(k, m)),
+    );
+    if (!hasAnyReadyRoute) {
+      clearQuotaCooldowns();
+    }
+
     try {
+      bool isFirstAttempt = true;
       for (int keyIdx = 0; keyIdx < apiKeys.length; keyIdx++) {
         final currentKey = apiKeys[keyIdx];
+        final activeModelsForKey = fallbackModels.where((m) => !_isInCooldown(currentKey, m)).toList();
+        if (activeModelsForKey.isEmpty) {
+          sawQuotaError = true;
+          continue; // Seluruh model di API Key ini sedang cooldown 429, langsung loncat tanpa upload!
+        }
+
         bool keyFailedAllModels = false;
 
         // Upload ke Gemini Files API sekali per API Key (jika ukuran > 8 MB)
@@ -373,6 +435,9 @@ class GeminiService {
                 if (e.isQuotaOrRateLimit) {
                   sawQuotaError = true;
                   retryDelayHint ??= _extractRetryHint(e.message);
+                  for (final m in activeModelsForKey) {
+                    _markCooldown(currentKey, m, e.message);
+                  }
                   lastSafeError = _sanitizeError(e.message);
                   continue;
                 }
@@ -383,13 +448,14 @@ class GeminiService {
           }
         }
 
-        for (int modelIdx = 0; modelIdx < fallbackModels.length; modelIdx++) {
-          final currentModel = fallbackModels[modelIdx];
-          if (modelIdx == 0 && keyIdx == 0) {
+        for (int modelIdx = 0; modelIdx < activeModelsForKey.length; modelIdx++) {
+          final currentModel = activeModelsForKey[modelIdx];
+          if (isFirstAttempt) {
             onProgress?.call('${progressPrefix}Menganalisis percakapan...');
+            isFirstAttempt = false;
           } else {
             onProgress?.call('${progressPrefix}Mengalihkan ke jalur cadangan (${keyIdx + 1}.${modelIdx + 1})...');
-            await Future.delayed(const Duration(milliseconds: 1200));
+            await Future.delayed(const Duration(milliseconds: 300));
           }
 
           try {
@@ -414,13 +480,14 @@ class GeminiService {
             if (e.isQuotaOrRateLimit) {
               sawQuotaError = true;
               retryDelayHint ??= _extractRetryHint(e.message);
+              _markCooldown(currentKey, currentModel, e.message);
             }
 
             if (!e.isRetryableWithFallback) {
               throw Exception(lastSafeError);
             }
 
-            if (modelIdx == fallbackModels.length - 1) {
+            if (modelIdx == activeModelsForKey.length - 1) {
               keyFailedAllModels = true;
             }
           } catch (e) {
@@ -435,7 +502,7 @@ class GeminiService {
             if (!isNetworkOrTimeout) {
               throw Exception(lastSafeError);
             }
-            if (modelIdx == fallbackModels.length - 1) {
+            if (modelIdx == activeModelsForKey.length - 1) {
               keyFailedAllModels = true;
             }
           }

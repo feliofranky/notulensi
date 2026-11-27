@@ -690,9 +690,10 @@ class MainActivity : FlutterActivity() {
 
             var partIndex = 1
             var currentFile = File(outDir, "part_${partIndex}.m4a")
-            muxer = MediaMuxer(currentFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            var muxerTrack = muxer.addTrack(audioFormat)
-            muxer.start()
+            var activeMuxer = MediaMuxer(currentFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = activeMuxer
+            var muxerTrack = activeMuxer.addTrack(audioFormat)
+            activeMuxer.start()
             var chunkStartUs = 0L
             var hasSamplesInChunk = false
 
@@ -703,15 +704,16 @@ class MainActivity : FlutterActivity() {
 
                 val sampleTime = extractor.sampleTime
                 if (hasSamplesInChunk && sampleTime - chunkStartUs >= segmentUs) {
-                    muxer.stop()
-                    muxer.release()
+                    activeMuxer.stop()
+                    activeMuxer.release()
                     chunks.add(currentFile.absolutePath)
 
                     partIndex++
                     currentFile = File(outDir, "part_${partIndex}.m4a")
-                    muxer = MediaMuxer(currentFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                    muxerTrack = muxer.addTrack(audioFormat)
-                    muxer.start()
+                    activeMuxer = MediaMuxer(currentFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                    muxer = activeMuxer
+                    muxerTrack = activeMuxer.addTrack(audioFormat)
+                    activeMuxer.start()
                     chunkStartUs = sampleTime
                     hasSamplesInChunk = false
                 }
@@ -720,17 +722,17 @@ class MainActivity : FlutterActivity() {
                 bufferInfo.size = sampleSize
                 bufferInfo.presentationTimeUs = (sampleTime - chunkStartUs).coerceAtLeast(0L)
                 bufferInfo.flags = extractor.sampleFlags
-                muxer.writeSampleData(muxerTrack, buffer, bufferInfo)
+                activeMuxer.writeSampleData(muxerTrack, buffer, bufferInfo)
                 hasSamplesInChunk = true
                 extractor.advance()
             }
 
             if (hasSamplesInChunk) {
-                muxer.stop()
-                muxer.release()
+                activeMuxer.stop()
+                activeMuxer.release()
                 chunks.add(currentFile.absolutePath)
             } else {
-                try { muxer.release() } catch (_: Exception) {}
+                try { activeMuxer.release() } catch (_: Exception) {}
                 if (currentFile.exists()) currentFile.delete()
             }
             muxer = null

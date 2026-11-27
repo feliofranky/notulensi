@@ -12,36 +12,19 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final TextEditingController _labelController = TextEditingController();
   final TextEditingController _apiKeyController = TextEditingController();
-  String _rawApiKey = '';
-  bool _isEditingKey = false;
-  int _prevInputLen = 0;
 
-  String _selectedModel = StorageService.defaultModel;
+  List<ApiKeyEntry> _apiKeyEntries = [];
+  bool _showAddForm = false;
   int _selectedSampleRate = 16000;
-
-  bool _isTesting = false;
-  bool? _testSuccess;
-  String? _testStatusText;
   bool _isLoading = true;
 
-  final List<Map<String, String>> _availableModels = [
-    {
-      'id': 'gemini-3.5-flash-lite',
-      'name': 'Gemini 3.5 Flash-Lite (Direkomendasikan)',
-      'desc': 'Model paling cepat, hemat kuota, dan multimodal audio langsung.',
-    },
-    {
-      'id': 'gemini-3.5-flash',
-      'name': 'Gemini 3.5 Flash',
-      'desc': 'Model dengan tingkat penalaran dan akurasi analisis lebih mendalam.',
-    },
-    {
-      'id': 'gemini-3.5-transcribe',
-      'name': 'Gemini 3.5 Transcribe',
-      'desc': 'Model spesialis percakapan audio dan pemisahan pembicara.',
-    },
-  ];
+  // Status uji koneksi per entry ID
+  final Map<String, bool> _testingIds = {};
+  final Map<String, bool?> _testSuccessById = {};
+  final Map<String, String?> _testStatusById = {};
+  bool _isTestingAll = false;
 
   @override
   void initState() {
@@ -51,6 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _labelController.dispose();
     _apiKeyController.dispose();
     super.dispose();
   }
@@ -83,46 +67,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadSettings() async {
-    final savedKey = await StorageService.getApiKey();
-    final cleanSaved = savedKey.contains('•') ? '' : _extractCleanKey(savedKey);
-    final model = await StorageService.getModel();
+    final entries = await StorageService.getApiKeyEntries();
     final rate = await StorageService.getSampleRate();
 
     if (mounted) {
       setState(() {
-        _rawApiKey = cleanSaved;
-        _isEditingKey = cleanSaved.isEmpty;
-        _apiKeyController.clear();
-        _prevInputLen = 0;
-        _selectedModel = model;
+        _apiKeyEntries = entries;
+        _showAddForm = entries.isEmpty;
         _selectedSampleRate = rate;
         _isLoading = false;
-      });
-    }
-  }
-
-  void _handleKeyInputChanged(String val) {
-    final delta = val.length - _prevInputLen;
-    _prevInputLen = val.length;
-
-    final cleaned = _extractCleanKey(val);
-    _rawApiKey = cleaned;
-
-    // Jika user baru saja melakukan paste key utuh (lonjakan >= 15 karakter sekaligus),
-    // langsung ubah ke tampilan kartu tersensor tanpa memodifikasi buffer TextField!
-    if (delta >= 15 && cleaned.length >= 20) {
-      FocusScope.of(context).unfocus();
-      setState(() {
-        _isEditingKey = false;
-        _apiKeyController.clear();
-        _prevInputLen = 0;
-        _testSuccess = null;
-        _testStatusText = null;
-      });
-    } else {
-      setState(() {
-        _testSuccess = null;
-        _testStatusText = null;
       });
     }
   }
@@ -131,69 +84,141 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final pasted = _extractCleanKey(data?.text ?? '');
     if (pasted.isNotEmpty) {
-      FocusScope.of(context).unfocus();
-      setState(() {
-        _rawApiKey = pasted;
-        _isEditingKey = false;
-        _apiKeyController.clear();
-        _prevInputLen = 0;
-        _testSuccess = null;
-        _testStatusText = null;
-      });
+      _apiKeyController.text = pasted;
+      setState(() {});
     }
   }
 
-  String _getEffectiveKey() {
-    if (_isEditingKey && _apiKeyController.text.trim().isNotEmpty) {
-      return _extractCleanKey(_apiKeyController.text);
-    }
-    return _rawApiKey.trim();
-  }
-
-  Future<void> _testConnection() async {
-    final keyToTest = _getEffectiveKey();
-    if (keyToTest.isEmpty) {
-      setState(() {
-        _testSuccess = false;
-        _testStatusText = 'API Key kosong';
-      });
+  void _addPendingKeyToList({bool showFeedback = true}) {
+    final cleanKey = _extractCleanKey(_apiKeyController.text);
+    if (cleanKey.isEmpty) {
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFF26191B),
+            content: Text('Masukkan API Key terlebih dahulu.'),
+          ),
+        );
+      }
       return;
     }
 
+    if (cleanKey.contains('•')) {
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFF26191B),
+            content: Text('API Key tidak valid. Tempel kunci asli dari Google AI Studio.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    final duplicate = _apiKeyEntries.any((e) => e.key == cleanKey);
+    if (duplicate) {
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFF26191B),
+            content: Text('API Key ini sudah terdaftar di daftar.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    final nextIndex = _apiKeyEntries.length + 1;
+    final labelInput = _labelController.text.trim();
+    final label = labelInput.isNotEmpty
+        ? labelInput
+        : (nextIndex == 1 ? 'Akun Utama' : 'Cadangan $nextIndex');
+
+    final entry = ApiKeyEntry(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      label: label,
+      key: cleanKey,
+    );
+
+    FocusScope.of(context).unfocus();
     setState(() {
-      _isTesting = true;
-      _testSuccess = null;
-      _testStatusText = null;
+      _apiKeyEntries.add(entry);
+      _labelController.clear();
+      _apiKeyController.clear();
+      _showAddForm = false;
+    });
+  }
+
+  Future<void> _testSingleEntry(ApiKeyEntry entry) async {
+    setState(() {
+      _testingIds[entry.id] = true;
+      _testSuccessById[entry.id] = null;
+      _testStatusById[entry.id] = null;
     });
 
     try {
-      await GeminiService.testApiKey(keyToTest, model: _selectedModel);
+      await GeminiService.testApiKey(entry.key);
       if (mounted) {
         setState(() {
-          _testSuccess = true;
-          _testStatusText = 'Terhubung';
+          _testSuccessById[entry.id] = true;
+          _testStatusById[entry.id] = 'Terhubung';
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _testSuccess = false;
-          _testStatusText = e.toString().replaceAll('Exception: ', '');
+          _testSuccessById[entry.id] = false;
+          _testStatusById[entry.id] = e.toString().replaceAll('Exception: ', '');
         });
       }
     } finally {
       if (mounted) {
         setState(() {
-          _isTesting = false;
+          _testingIds[entry.id] = false;
         });
       }
     }
   }
 
+  Future<void> _testAllEntries() async {
+    if (_apiKeyEntries.isEmpty || _isTestingAll) return;
+    setState(() => _isTestingAll = true);
+    for (final entry in List<ApiKeyEntry>.from(_apiKeyEntries)) {
+      await _testSingleEntry(entry);
+    }
+    if (mounted) {
+      setState(() => _isTestingAll = false);
+    }
+  }
+
+  void _promoteEntry(int index) {
+    if (index <= 0 || index >= _apiKeyEntries.length) return;
+    setState(() {
+      final item = _apiKeyEntries.removeAt(index);
+      _apiKeyEntries.insert(0, item);
+    });
+  }
+
+  void _removeEntry(int index) {
+    final removed = _apiKeyEntries[index];
+    setState(() {
+      _apiKeyEntries.removeAt(index);
+      _testingIds.remove(removed.id);
+      _testSuccessById.remove(removed.id);
+      _testStatusById.remove(removed.id);
+      if (_apiKeyEntries.isEmpty) {
+        _showAddForm = true;
+      }
+    });
+  }
+
   Future<void> _saveSettings() async {
-    final keyToSave = _getEffectiveKey();
-    await StorageService.setApiKey(keyToSave);
-    await StorageService.setModel(_selectedModel);
+    // Jika user langsung menekan Simpan saat masih ada key di kolom input, tambahkan otomatis
+    if (_apiKeyController.text.trim().isNotEmpty) {
+      _addPendingKeyToList(showFeedback: false);
+    }
+
+    await StorageService.saveApiKeyEntries(_apiKeyEntries);
     await StorageService.setSampleRate(_selectedSampleRate);
 
     if (mounted) {
@@ -228,11 +253,341 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // API KEY SECTION
+                  // MULTI-API KEY SECTION
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, bottom: 8),
+                        child: Text(
+                          'GOOGLE GEMINI API KEY',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.2,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ),
+                      if (_apiKeyEntries.length > 1)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8, right: 4),
+                          child: InkWell(
+                            onTap: _isTestingAll ? null : _testAllEntries,
+                            child: Text(
+                              _isTestingAll ? 'Menguji...' : 'Uji Semua',
+                              style: const TextStyle(
+                                color: Color(0xFF10B981),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF181B21),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Tambahkan satu atau beberapa API Key dari akun Gmail berbeda. Jika kuota satu akun habis, sistem otomatis beralih ke akun berikutnya.',
+                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // DAFTAR API KEY TERSIMPAN
+                        if (_apiKeyEntries.isNotEmpty) ...[
+                          ...List.generate(_apiKeyEntries.length, (index) {
+                            final entry = _apiKeyEntries[index];
+                            final isTesting = _testingIds[entry.id] == true;
+                            final testSuccess = _testSuccessById[entry.id];
+                            final testStatus = _testStatusById[entry.id];
+                            final isPrimary = index == 0;
+
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F1115),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: isPrimary
+                                              ? const Color(0xFF10B981).withOpacity(0.16)
+                                              : const Color(0xFF262A34),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          isPrimary ? 'Utama' : 'Cadangan #${index + 1}',
+                                          style: TextStyle(
+                                            color: isPrimary ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          entry.label,
+                                          style: const TextStyle(
+                                            color: Color(0xFFF1F5F9),
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (!isPrimary)
+                                        IconButton(
+                                          tooltip: 'Jadikan Utama',
+                                          icon: const Icon(Icons.arrow_upward, size: 17, color: Color(0xFF94A3B8)),
+                                          padding: const EdgeInsets.all(4),
+                                          constraints: const BoxConstraints(),
+                                          onPressed: () => _promoteEntry(index),
+                                        ),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        tooltip: 'Hapus API Key',
+                                        icon: const Icon(Icons.delete_outline, size: 17, color: Color(0xFFF87171)),
+                                        padding: const EdgeInsets.all(4),
+                                        constraints: const BoxConstraints(),
+                                        onPressed: () => _removeEntry(index),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.key_outlined, size: 16, color: Color(0xFF10B981)),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          _maskApiKey(entry.key),
+                                          style: const TextStyle(
+                                            color: Color(0xFFCBD5E1),
+                                            fontSize: 12.5,
+                                            fontFamily: 'monospace',
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      TextButton.icon(
+                                        onPressed: isTesting ? null : () => _testSingleEntry(entry),
+                                        icon: isTesting
+                                            ? const SizedBox(
+                                                width: 12,
+                                                height: 12,
+                                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF10B981)),
+                                              )
+                                            : const Icon(Icons.bolt, size: 14, color: Color(0xFF10B981)),
+                                        label: Text(
+                                          isTesting ? 'Uji...' : 'Uji',
+                                          style: const TextStyle(
+                                            color: Color(0xFF10B981),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        style: TextButton.styleFrom(
+                                          backgroundColor: const Color(0xFF181B21),
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (testSuccess != null && testStatus != null) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          testSuccess ? Icons.check_circle : Icons.cancel,
+                                          color: testSuccess ? const Color(0xFF10B981) : const Color(0xFFF87171),
+                                          size: 14,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            testStatus,
+                                            style: TextStyle(
+                                              color: testSuccess ? const Color(0xFF10B981) : const Color(0xFFF87171),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+
+                        // FORM TAMBAH API KEY BARU
+                        if (_showAddForm) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0F1115),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                TextField(
+                                  controller: _labelController,
+                                  style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 13),
+                                  decoration: InputDecoration(
+                                    hintText: 'Label akun (opsional, mis. Gmail Kantor)',
+                                    hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 12.5),
+                                    filled: true,
+                                    fillColor: const Color(0xFF181B21),
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: _apiKeyController,
+                                  obscureText: true,
+                                  obscuringCharacter: '•',
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  onChanged: (_) => setState(() {}),
+                                  style: const TextStyle(
+                                    color: Color(0xFFF1F5F9),
+                                    fontSize: 13.5,
+                                    fontFamily: 'monospace',
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Tempel API Key Gemini di sini...',
+                                    hintStyle: const TextStyle(
+                                      color: Color(0xFF475569),
+                                      fontFamily: 'sans-serif',
+                                      fontSize: 12.5,
+                                    ),
+                                    filled: true,
+                                    fillColor: const Color(0xFF181B21),
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                    suffixIcon: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Tempel dari Clipboard',
+                                          icon: const Icon(Icons.paste_rounded, color: Color(0xFF10B981), size: 18),
+                                          onPressed: _pasteFromClipboard,
+                                        ),
+                                        if (_apiKeyController.text.isNotEmpty)
+                                          IconButton(
+                                            tooltip: 'Bersihkan',
+                                            icon: const Icon(Icons.close, color: Color(0xFF94A3B8), size: 18),
+                                            onPressed: () {
+                                              _apiKeyController.clear();
+                                              setState(() {});
+                                            },
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    if (_apiKeyEntries.isNotEmpty)
+                                      TextButton(
+                                        onPressed: () {
+                                          _labelController.clear();
+                                          _apiKeyController.clear();
+                                          setState(() => _showAddForm = false);
+                                        },
+                                        child: const Text(
+                                          'Batal',
+                                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12.5),
+                                        ),
+                                      ),
+                                    const SizedBox(width: 8),
+                                    ElevatedButton.icon(
+                                      onPressed: () => _addPendingKeyToList(showFeedback: true),
+                                      icon: const Icon(Icons.add, size: 16),
+                                      label: const Text(
+                                        'Tambahkan',
+                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFF10B981),
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ] else ...[
+                          SizedBox(
+                            width: double.infinity,
+                            child: TextButton.icon(
+                              onPressed: () => setState(() => _showAddForm = true),
+                              icon: const Icon(Icons.add_circle_outline, size: 17, color: Color(0xFF10B981)),
+                              label: const Text(
+                                'Tambah API Key Cadangan',
+                                style: TextStyle(
+                                  color: Color(0xFF10B981),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              style: TextButton.styleFrom(
+                                backgroundColor: const Color(0xFF0F1115),
+                                padding: const EdgeInsets.symmetric(vertical: 11),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // AUTO-FALLBACK ENGINE INFO SECTION
                   const Padding(
                     padding: EdgeInsets.only(left: 4, bottom: 8),
                     child: Text(
-                      'GOOGLE GEMINI API KEY',
+                      'ENGINE AI OTOMATIS',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -247,247 +602,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       color: const Color(0xFF181B21),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Column(
+                    child: const Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Kunci API tersimpan secara lokal dan otomatis disensor demi keamanan.',
-                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // MODE TAMPILAN SENSOR (Read-only masked view)
-                        if (!_isEditingKey && _rawApiKey.isNotEmpty) ...[
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F1115),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.key_outlined, size: 18, color: Color(0xFF10B981)),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    _maskApiKey(_rawApiKey),
-                                    style: const TextStyle(
-                                      color: Color(0xFFF1F5F9),
-                                      fontSize: 14,
-                                      fontFamily: 'monospace',
-                                      letterSpacing: 0.5,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                        Icon(Icons.auto_awesome, color: Color(0xFF10B981), size: 20),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Routing & Auto-Fallback Cerdas Aktif',
+                                style: TextStyle(
+                                  color: Color(0xFFF1F5F9),
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                const SizedBox(width: 8),
-                                TextButton(
-                                  onPressed: () {
-                                    setState(() {
-                                      _isEditingKey = true;
-                                      _apiKeyController.clear();
-                                      _prevInputLen = 0;
-                                      _testSuccess = null;
-                                      _testStatusText = null;
-                                    });
-                                  },
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  child: const Text(
-                                    'Ganti Key',
-                                    style: TextStyle(
-                                      color: Color(0xFF10B981),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ] else ...[
-                          // MODE INPUT KEY BARU (Native obscureText agar key 100% utuh & aman)
-                          TextField(
-                            controller: _apiKeyController,
-                            obscureText: true,
-                            obscuringCharacter: '•',
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            onChanged: _handleKeyInputChanged,
-                            style: const TextStyle(
-                              color: Color(0xFFF1F5F9),
-                              fontSize: 14,
-                              fontFamily: 'monospace',
-                            ),
-                            decoration: InputDecoration(
-                              hintText: 'Tempel API Key baru di sini...',
-                              hintStyle: const TextStyle(color: Color(0xFF475569), fontFamily: 'sans-serif'),
-                              filled: true,
-                              fillColor: const Color(0xFF0F1115),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none,
                               ),
-                              suffixIcon: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Tempel dari Clipboard',
-                                    icon: const Icon(Icons.paste_rounded, color: Color(0xFF10B981), size: 18),
-                                    onPressed: _pasteFromClipboard,
-                                  ),
-                                  if (_apiKeyController.text.isNotEmpty)
-                                    IconButton(
-                                      tooltip: 'Bersihkan',
-                                      icon: const Icon(Icons.close, color: Color(0xFF94A3B8), size: 18),
-                                      onPressed: () {
-                                        setState(() {
-                                          _apiKeyController.clear();
-                                          _prevInputLen = 0;
-                                          _rawApiKey = '';
-                                          _testSuccess = null;
-                                          _testStatusText = null;
-                                        });
-                                      },
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-
-                        const SizedBox(height: 14),
-
-                        // TOMBOL UJI KONEKSI + STATUS INLINE SEBELAH KANAN
-                        Row(
-                          children: [
-                            ElevatedButton.icon(
-                              onPressed: _isTesting ? null : _testConnection,
-                              icon: _isTesting
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                    )
-                                  : const Icon(Icons.bolt, size: 16),
-                              label: Text(_isTesting ? 'Menguji...' : 'Uji Koneksi'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF262A34),
-                                foregroundColor: const Color(0xFFF1F5F9),
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                            ),
-                            if (_testSuccess != null && _testStatusText != null) ...[
-                              const SizedBox(width: 12),
-                              Icon(
-                                _testSuccess! ? Icons.check_circle : Icons.cancel,
-                                color: _testSuccess! ? const Color(0xFF10B981) : const Color(0xFFF87171),
-                                size: 16,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  _testStatusText!,
-                                  style: TextStyle(
-                                    color: _testSuccess! ? const Color(0xFF10B981) : const Color(0xFFF87171),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                              SizedBox(height: 4),
+                              Text(
+                                'HERZnote otomatis memilih engine tercepat dan berpindah jalur cadangan (Gemini 3.5 Flash-Lite, 3.1 Flash-Lite, Gemini 4 Hydrogen, 3.8 Flash, 3.6 Flash) serta memecah audio rapat panjang (2-10 jam) secara otomatis.',
+                                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.45),
                               ),
                             ],
-                          ],
+                          ),
                         ),
                       ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // MODEL SELECTION SECTION
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4, bottom: 8),
-                    child: Text(
-                      'PILIHAN ENGINE AI',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                        color: Color(0xFF94A3B8),
-                      ),
-                    ),
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF181B21),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      children: _availableModels.map((m) {
-                        final isSelected = _selectedModel == m['id'];
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () {
-                            setState(() {
-                              _selectedModel = m['id']!;
-                            });
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Radio<String>(
-                                  value: m['id']!,
-                                  groupValue: _selectedModel,
-                                  activeColor: const Color(0xFF10B981),
-                                  onChanged: (val) {
-                                    if (val != null) {
-                                      setState(() {
-                                        _selectedModel = val;
-                                      });
-                                    }
-                                  },
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        m['name']!,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          color: isSelected ? const Color(0xFF10B981) : const Color(0xFFF1F5F9),
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        m['desc']!,
-                                        style: const TextStyle(
-                                          color: Color(0xFF94A3B8),
-                                          fontSize: 12,
-                                          height: 1.35,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
                     ),
                   ),
 
@@ -522,7 +662,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             style: TextStyle(color: Color(0xFFF1F5F9), fontSize: 14, fontWeight: FontWeight.w600),
                           ),
                           subtitle: const Text(
-                            'Optimal untuk suara percakapan manusia. File sangat ringkas (~17MB/jam) dan unggah cepat.',
+                            'Optimal untuk suara percakapan manusia (.m4a ~14MB/jam). Hemat memori & sangat cepat diunggah.',
                             style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                           ),
                           activeColor: const Color(0xFF10B981),
@@ -540,7 +680,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             style: TextStyle(color: Color(0xFFF1F5F9), fontSize: 14, fontWeight: FontWeight.w600),
                           ),
                           subtitle: const Text(
-                            'Kualitas tinggi untuk ruangan besar atau banyak peserta (~45MB/jam).',
+                            'Kualitas tinggi untuk ruangan besar atau banyak peserta (.m4a ~28MB/jam).',
                             style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                           ),
                           activeColor: const Color(0xFF10B981),

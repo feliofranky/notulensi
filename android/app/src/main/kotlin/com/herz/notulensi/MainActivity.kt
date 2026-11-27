@@ -3,7 +3,11 @@ package com.herz.notulensi
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -17,6 +21,9 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class MainActivity : FlutterActivity() {
     private val RECORDING_CHANNEL = "com.herz.notulensi/recording"
@@ -204,6 +211,31 @@ class MainActivity : FlutterActivity() {
                         pendingAudioPickResult = null
                         result.error("PICK_ERROR", e.message ?: "Gagal membuka pemilih audio", null)
                     }
+                }
+                "getAudioDuration" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrEmpty()) {
+                        result.success(0)
+                        return@setMethodCallHandler
+                    }
+                    result.success(extractAudioDurationSeconds(path))
+                }
+                "splitAudio" -> {
+                    val path = call.argument<String>("path")
+                    val segmentSeconds = call.argument<Int>("segmentSeconds") ?: 2700
+                    val outputDir = call.argument<String>("outputDir")
+                    if (path.isNullOrEmpty() || !File(path).exists()) {
+                        result.error("INVALID_ARGS", "Berkas audio tidak ditemukan", null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val chunks = splitAudioFile(path, segmentSeconds.coerceAtLeast(60), outputDir)
+                            runOnUiThread { result.success(chunks) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.success(listOf(path)) }
+                        }
+                    }.start()
                 }
                 else -> result.notImplemented()
             }
@@ -473,5 +505,285 @@ class MainActivity : FlutterActivity() {
             sourceFile.copyTo(destFile, overwrite = true)
             return Uri.fromFile(destFile).toString()
         }
+    }
+
+    private fun splitAudioFile(path: String, segmentSeconds: Int, outputDirPath: String?): List<String> {
+        val sourceFile = File(path)
+        if (!sourceFile.exists()) return listOf(path)
+
+        val durationSec = extractAudioDurationSeconds(path)
+        val fileSize = sourceFile.length()
+        if (durationSec in 1..segmentSeconds && fileSize < 90L * 1024L * 1024L) {
+            return listOf(path)
+        }
+
+        val outDir = if (!outputDirPath.isNullOrEmpty()) {
+            File(outputDirPath)
+        } else {
+            File(cacheDir, "audio_chunks_${System.currentTimeMillis()}")
+        }
+        if (!outDir.exists()) outDir.mkdirs()
+
+        val lower = path.lowercase()
+        if (lower.endsWith(".wav")) {
+            val wavChunks = splitWavFile(sourceFile, segmentSeconds, outDir)
+            if (wavChunks.isNotEmpty()) return wavChunks
+        }
+
+        if (lower.endsWith(".m4a") || lower.endsWith(".mp4") || lower.endsWith(".aac")) {
+            val muxed = splitWithMediaMuxer(sourceFile, segmentSeconds, outDir)
+            if (muxed.isNotEmpty()) return muxed
+        }
+
+        if (lower.endsWith(".mp3") && durationSec > segmentSeconds) {
+            val mp3Chunks = splitByFileSizeProportional(sourceFile, durationSec, segmentSeconds, outDir, ".mp3")
+            if (mp3Chunks.isNotEmpty()) return mp3Chunks
+        }
+
+        // Coba MediaMuxer sebagai fallback umum untuk kontainer lain yang didukung
+        val genericMuxed = splitWithMediaMuxer(sourceFile, segmentSeconds, outDir)
+        if (genericMuxed.isNotEmpty()) return genericMuxed
+
+        return listOf(path)
+    }
+
+    private fun splitWavFile(sourceFile: File, segmentSeconds: Int, outDir: File): List<String> {
+        val chunks = mutableListOf<String>()
+        RandomAccessFile(sourceFile, "r").use { raf ->
+            if (raf.length() <= 44L) return listOf(sourceFile.absolutePath)
+
+            val riff = ByteArray(12)
+            raf.readFully(riff)
+            val riffId = String(riff, 0, 4, Charsets.US_ASCII)
+            val waveId = String(riff, 8, 4, Charsets.US_ASCII)
+            if (riffId != "RIFF" || waveId != "WAVE") return emptyList()
+
+            var numChannels = 1
+            var sampleRate = 16000
+            var byteRate = 32000
+            var blockAlign = 2
+            var bitsPerSample = 16
+            var dataOffset = -1L
+            var dataSize = 0L
+
+            var pos = 12L
+            val chunkHeader = ByteArray(8)
+            while (pos + 8L <= raf.length()) {
+                raf.seek(pos)
+                raf.readFully(chunkHeader)
+                val id = String(chunkHeader, 0, 4, Charsets.US_ASCII)
+                val size = ByteBuffer.wrap(chunkHeader, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                if (id == "fmt " && size >= 16L) {
+                    val fmt = ByteArray(16)
+                    raf.readFully(fmt)
+                    val bb = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
+                    bb.short // audioFormat
+                    numChannels = bb.short.toInt() and 0xFFFF
+                    sampleRate = bb.int
+                    byteRate = bb.int
+                    blockAlign = bb.short.toInt() and 0xFFFF
+                    bitsPerSample = bb.short.toInt() and 0xFFFF
+                } else if (id == "data") {
+                    dataOffset = pos + 8L
+                    dataSize = minOf(size, raf.length() - dataOffset)
+                    break
+                }
+                val paddedSize = if (size % 2L == 1L) size + 1L else size
+                pos += 8L + paddedSize
+            }
+
+            if (dataOffset < 0 || dataSize <= 0 || byteRate <= 0) return emptyList()
+            val align = blockAlign.coerceAtLeast(1)
+            var bytesPerSegment = segmentSeconds.toLong() * byteRate.toLong()
+            bytesPerSegment = (bytesPerSegment / align) * align
+            if (bytesPerSegment <= 0) return emptyList()
+
+            if (dataSize <= bytesPerSegment) return listOf(sourceFile.absolutePath)
+
+            val buffer = ByteArray(256 * 1024)
+            var writtenTotal = 0L
+            var partIndex = 1
+            raf.seek(dataOffset)
+
+            while (writtenTotal < dataSize) {
+                val partDataSize = minOf(bytesPerSegment, dataSize - writtenTotal)
+                val outFile = File(outDir, "part_${partIndex}.wav")
+                FileOutputStream(outFile).use { fos ->
+                    fos.write(buildWavHeader(partDataSize, numChannels, sampleRate, byteRate, align, bitsPerSample))
+                    var partRemaining = partDataSize
+                    while (partRemaining > 0) {
+                        val toRead = minOf(buffer.size.toLong(), partRemaining).toInt()
+                        val read = raf.read(buffer, 0, toRead)
+                        if (read <= 0) break
+                        fos.write(buffer, 0, read)
+                        partRemaining -= read
+                    }
+                }
+                chunks.add(outFile.absolutePath)
+                writtenTotal += partDataSize
+                partIndex++
+            }
+        }
+        return chunks
+    }
+
+    private fun buildWavHeader(
+        dataSize: Long,
+        numChannels: Int,
+        sampleRate: Int,
+        byteRate: Int,
+        blockAlign: Int,
+        bitsPerSample: Int
+    ): ByteArray {
+        val bb = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray(Charsets.US_ASCII))
+        bb.putInt((36L + dataSize).toInt())
+        bb.put("WAVE".toByteArray(Charsets.US_ASCII))
+        bb.put("fmt ".toByteArray(Charsets.US_ASCII))
+        bb.putInt(16)
+        bb.putShort(1)
+        bb.putShort(numChannels.toShort())
+        bb.putInt(sampleRate)
+        bb.putInt(byteRate)
+        bb.putShort(blockAlign.toShort())
+        bb.putShort(bitsPerSample.toShort())
+        bb.put("data".toByteArray(Charsets.US_ASCII))
+        bb.putInt(dataSize.toInt())
+        return bb.array()
+    }
+
+    private fun splitWithMediaMuxer(sourceFile: File, segmentSeconds: Int, outDir: File): List<String> {
+        val chunks = mutableListOf<String>()
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        try {
+            extractor.setDataSource(sourceFile.absolutePath)
+            var audioTrackIndex = -1
+            var audioFormat: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    audioFormat = fmt
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || audioFormat == null) return emptyList()
+
+            val totalDurationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                audioFormat.getLong(MediaFormat.KEY_DURATION)
+            } else {
+                extractAudioDurationSeconds(sourceFile.absolutePath) * 1_000_000L
+            }
+            val segmentUs = segmentSeconds.toLong() * 1_000_000L
+            if (totalDurationUs in 1L..segmentUs) return listOf(sourceFile.absolutePath)
+
+            extractor.selectTrack(audioTrackIndex)
+            val maxInputSize = if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(256 * 1024)
+            } else {
+                512 * 1024
+            }
+            val buffer = ByteBuffer.allocate(maxInputSize)
+            val bufferInfo = MediaCodec.BufferInfo()
+
+            var partIndex = 1
+            var currentFile = File(outDir, "part_${partIndex}.m4a")
+            muxer = MediaMuxer(currentFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            var muxerTrack = muxer.addTrack(audioFormat)
+            muxer.start()
+            var chunkStartUs = 0L
+            var hasSamplesInChunk = false
+
+            while (true) {
+                buffer.clear()
+                val sampleSize = extractor.readSampleData(buffer, 0)
+                if (sampleSize < 0) break
+
+                val sampleTime = extractor.sampleTime
+                if (hasSamplesInChunk && sampleTime - chunkStartUs >= segmentUs) {
+                    muxer.stop()
+                    muxer.release()
+                    chunks.add(currentFile.absolutePath)
+
+                    partIndex++
+                    currentFile = File(outDir, "part_${partIndex}.m4a")
+                    muxer = MediaMuxer(currentFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                    muxerTrack = muxer.addTrack(audioFormat)
+                    muxer.start()
+                    chunkStartUs = sampleTime
+                    hasSamplesInChunk = false
+                }
+
+                bufferInfo.offset = 0
+                bufferInfo.size = sampleSize
+                bufferInfo.presentationTimeUs = (sampleTime - chunkStartUs).coerceAtLeast(0L)
+                bufferInfo.flags = extractor.sampleFlags
+                muxer.writeSampleData(muxerTrack, buffer, bufferInfo)
+                hasSamplesInChunk = true
+                extractor.advance()
+            }
+
+            if (hasSamplesInChunk) {
+                muxer.stop()
+                muxer.release()
+                chunks.add(currentFile.absolutePath)
+            } else {
+                try { muxer.release() } catch (_: Exception) {}
+                if (currentFile.exists()) currentFile.delete()
+            }
+            muxer = null
+            return chunks
+        } catch (_: Exception) {
+            try { muxer?.release() } catch (_: Exception) {}
+            chunks.forEach { File(it).delete() }
+            return emptyList()
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun splitByFileSizeProportional(
+        sourceFile: File,
+        durationSec: Int,
+        segmentSeconds: Int,
+        outDir: File,
+        ext: String
+    ): List<String> {
+        val totalLen = sourceFile.length()
+        if (totalLen <= 0L || durationSec <= segmentSeconds) return listOf(sourceFile.absolutePath)
+
+        val numChunks = ((durationSec + segmentSeconds - 1) / segmentSeconds).coerceAtLeast(1)
+        if (numChunks <= 1) return listOf(sourceFile.absolutePath)
+
+        val bytesPerChunk = (totalLen / numChunks).coerceAtLeast(1024L * 1024L)
+        val chunks = mutableListOf<String>()
+        val buffer = ByteArray(256 * 1024)
+
+        FileInputStream(sourceFile).use { fis ->
+            var remainingTotal = totalLen
+            var partIndex = 1
+            while (remainingTotal > 0) {
+                val targetBytes = if (partIndex == numChunks) remainingTotal else minOf(bytesPerChunk, remainingTotal)
+                val outFile = File(outDir, "part_${partIndex}$ext")
+                FileOutputStream(outFile).use { fos ->
+                    var left = targetBytes
+                    while (left > 0) {
+                        val toRead = minOf(buffer.size.toLong(), left).toInt()
+                        val read = fis.read(buffer, 0, toRead)
+                        if (read <= 0) break
+                        fos.write(buffer, 0, read)
+                        left -= read
+                        remainingTotal -= read
+                    }
+                }
+                if (outFile.length() > 0) {
+                    chunks.add(outFile.absolutePath)
+                }
+                partIndex++
+            }
+        }
+        return chunks
     }
 }

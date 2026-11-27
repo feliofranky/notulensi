@@ -120,8 +120,8 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
   }
 
   Future<void> _stopAndProcess() async {
-    final apiKey = await StorageService.getApiKey();
-    if (apiKey.isEmpty) {
+    final apiKeys = await StorageService.getApiKeys();
+    if (apiKeys.isEmpty) {
       _showMissingApiKeyDialog();
       return;
     }
@@ -171,8 +171,6 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
 
       if (myGen != _processGeneration) return;
 
-      final model = await StorageService.getModel();
-
       if (mounted && myGen == _processGeneration) {
         setState(() {
           _processingStep = 'Mengirim audio untuk dianalisis...';
@@ -182,8 +180,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
       final note = await GeminiService.processMeetingAudio(
         audioPath: _cachedAudioPath!,
         durationSeconds: _secondsRecorded,
-        apiKey: apiKey,
-        model: model,
+        apiKeys: apiKeys,
         onProgress: (status) {
           if (mounted && _isProcessing && myGen == _processGeneration) {
             setState(() {

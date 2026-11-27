@@ -33,14 +33,15 @@ class AudioService {
     }
 
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final filePath = p.join(recordingsDir.path, 'meeting_$timestamp.wav');
+    final filePath = p.join(recordingsDir.path, 'meeting_$timestamp.m4a');
     _currentPath = filePath;
     _startTime = DateTime.now();
 
-    // 16kHz mono WAV provides crystal-clear human voice clarity with native Gemini multimodal support
+    // AAC-LC .m4a (32 kbps @ 16kHz atau 64 kbps @ 44.1kHz): suara jernih, ukuran ~14 MB/jam (8x lebih hemat dari WAV)
+    final bitRate = sampleRate >= 44100 ? 64000 : 32000;
     final config = RecordConfig(
-      encoder: AudioEncoder.wav,
-      bitRate: 64000,
+      encoder: AudioEncoder.aacLc,
+      bitRate: bitRate,
       sampleRate: sampleRate,
       numChannels: 1,
     );

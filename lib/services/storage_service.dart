@@ -3,25 +3,137 @@ import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/meeting_note.dart';
 
+class ApiKeyEntry {
+  final String id;
+  final String label;
+  final String key;
+
+  ApiKeyEntry({
+    required this.id,
+    required this.label,
+    required this.key,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'key': key,
+      };
+
+  factory ApiKeyEntry.fromJson(Map<String, dynamic> json) {
+    return ApiKeyEntry(
+      id: (json['id'] ?? DateTime.now().microsecondsSinceEpoch.toString()).toString(),
+      label: (json['label'] ?? 'API Key').toString(),
+      key: (json['key'] ?? '').toString(),
+    );
+  }
+}
+
 class StorageService {
   static const String _keyApiKey = 'gemini_api_key';
+  static const String _keyApiKeys = 'gemini_api_keys_v2';
   static const String _keyModel = 'gemini_model';
   static const String _keySampleRate = 'audio_sample_rate';
   static const String _keyNotes = 'meeting_notes_v1';
 
   static const String defaultModel = 'gemini-3.5-flash-lite';
 
-  // API Key
-  static Future<String> getApiKey() async {
+  static String _sanitizeKey(String raw) {
+    return raw.replaceAll(RegExp(r'\s+'), '').trim();
+  }
+
+  /// Ambil daftar seluruh API Key yang tersimpan (dengan migrasi otomatis dari key tunggal lama)
+  static Future<List<ApiKeyEntry>> getApiKeyEntries() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyApiKey) ?? '';
+    final jsonStr = prefs.getString(_keyApiKeys);
+
+    if (jsonStr != null && jsonStr.isNotEmpty) {
+      try {
+        final List<dynamic> decoded = jsonDecode(jsonStr);
+        final list = decoded
+            .map((e) => ApiKeyEntry.fromJson(Map<String, dynamic>.from(e)))
+            .where((e) => e.key.isNotEmpty && !e.key.contains('•'))
+            .toList();
+        if (list.isNotEmpty) return list;
+      } catch (_) {}
+    }
+
+    // Migrasi otomatis dari format key tunggal lama agar key user tidak hilang
+    final legacyKey = _sanitizeKey(prefs.getString(_keyApiKey) ?? '');
+    if (legacyKey.isNotEmpty && !legacyKey.contains('•')) {
+      final migrated = [
+        ApiKeyEntry(
+          id: 'primary',
+          label: 'Akun Utama',
+          key: legacyKey,
+        ),
+      ];
+      await saveApiKeyEntries(migrated);
+      return migrated;
+    }
+
+    return [];
+  }
+
+  /// Simpan daftar Multi-API Key (sekaligus sinkronisasi key utama untuk kompatibilitas)
+  static Future<void> saveApiKeyEntries(List<ApiKeyEntry> entries) async {
+    final prefs = await SharedPreferences.getInstance();
+    final validEntries = entries
+        .map((e) => ApiKeyEntry(
+              id: e.id,
+              label: e.label.trim().isEmpty ? 'API Key' : e.label.trim(),
+              key: _sanitizeKey(e.key),
+            ))
+        .where((e) => e.key.isNotEmpty && !e.key.contains('•'))
+        .toList();
+
+    await prefs.setString(
+      _keyApiKeys,
+      jsonEncode(validEntries.map((e) => e.toJson()).toList()),
+    );
+
+    if (validEntries.isNotEmpty) {
+      await prefs.setString(_keyApiKey, validEntries.first.key);
+    } else {
+      await prefs.remove(_keyApiKey);
+    }
+  }
+
+  /// Ambil seluruh raw string API Key aktif secara berurutan
+  static Future<List<String>> getApiKeys() async {
+    final entries = await getApiKeyEntries();
+    return entries.map((e) => e.key).toList();
+  }
+
+  // API Key utama (kompatibilitas pengecekan cepat di HomeScreen)
+  static Future<String> getApiKey() async {
+    final keys = await getApiKeys();
+    return keys.isNotEmpty ? keys.first : '';
   }
 
   static Future<void> setApiKey(String key) async {
-    final clean = key.replaceAll(RegExp(r'\s+'), '').trim();
+    final clean = _sanitizeKey(key);
     if (clean.contains('•')) return; // Never overwrite valid key with masked bullets
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyApiKey, clean);
+    final entries = await getApiKeyEntries();
+    if (clean.isEmpty) {
+      if (entries.isNotEmpty) {
+        entries.removeAt(0);
+        await saveApiKeyEntries(entries);
+      }
+      return;
+    }
+    if (entries.isEmpty) {
+      await saveApiKeyEntries([
+        ApiKeyEntry(id: 'primary', label: 'Akun Utama', key: clean),
+      ]);
+    } else {
+      entries[0] = ApiKeyEntry(
+        id: entries[0].id,
+        label: entries[0].label,
+        key: clean,
+      );
+      await saveApiKeyEntries(entries);
+    }
   }
 
   // Model
@@ -77,7 +189,7 @@ class StorageService {
     final index = notes.indexWhere((n) => n.id == id);
     if (index >= 0) {
       final note = notes[index];
-      // Hapus berkas fisik rekaman audio .wav dari storage HP agar bersih tuntas
+      // Hapus berkas fisik rekaman audio dari storage HP agar bersih tuntas
       if (note.audioPath != null && note.audioPath!.isNotEmpty) {
         try {
           final file = File(note.audioPath!);

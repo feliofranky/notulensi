@@ -32,8 +32,8 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
   }
 
   Future<void> _startProcessing() async {
-    final apiKey = await StorageService.getApiKey();
-    if (apiKey.isEmpty) {
+    final apiKeys = await StorageService.getApiKeys();
+    if (apiKeys.isEmpty) {
       if (mounted) {
         setState(() {
           _isProcessing = false;
@@ -70,13 +70,11 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
 
     try {
       await _audioService.ensureKeepAwake();
-      final model = await StorageService.getModel();
 
       final note = await GeminiService.processMeetingAudio(
         audioPath: audioPath,
         durationSeconds: widget.draftNote.durationSeconds,
-        apiKey: apiKey,
-        model: model,
+        apiKeys: apiKeys,
         existingId: widget.draftNote.id,
         existingDate: widget.draftNote.date,
         onProgress: (status) {
@@ -249,7 +247,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        if (_errorMessage?.contains('API Key') == true)
+        if (_errorMessage?.contains('API Key') == true || _errorMessage?.contains('kuota') == true)
           TextButton(
             onPressed: () {
               Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));

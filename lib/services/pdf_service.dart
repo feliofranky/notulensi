@@ -455,9 +455,7 @@ class PdfService {
     );
 
     final dir = await getTemporaryDirectory();
-    final rawClean = note.title.replaceAll(RegExp(r'[^a-zA-Z0-9\s_-]'), '').trim().replaceAll(RegExp(r'\s+'), '_');
-    final shortName = rawClean.length > 42 ? rawClean.substring(0, 42) : (rawClean.isEmpty ? 'Rapat' : rawClean);
-    final fileName = 'Notulensi_$shortName.pdf';
+    final fileName = note.buildExportFileName('pdf');
     final filePath = p.join(dir.path, fileName);
     final file = File(filePath);
     await file.writeAsBytes(await pdf.save());

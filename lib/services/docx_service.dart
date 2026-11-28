@@ -460,14 +460,7 @@ class DocxService {
     }
 
     final dir = await getTemporaryDirectory();
-    final rawClean = note.title
-        .replaceAll(RegExp(r'[^a-zA-Z0-9\s_-]'), '')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), '_');
-    final shortName = rawClean.length > 42
-        ? rawClean.substring(0, 42)
-        : (rawClean.isEmpty ? 'Rapat' : rawClean);
-    final fileName = 'Notulensi_$shortName.docx';
+    final fileName = note.buildExportFileName('docx');
     final filePath = p.join(dir.path, fileName);
     final file = File(filePath);
     await file.writeAsBytes(docxBytes);

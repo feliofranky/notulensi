@@ -83,6 +83,26 @@ class MeetingNote {
     return DateFormat('dd MMMM yyyy, HH:mm', 'id').format(date);
   }
 
+  /// Nama file ekspor resmi (utuh di batas kata maks ~75 karakter + timestamp rapat agar rapi & Auto-Replace tetap aktif)
+  String buildExportFileName(String ext) {
+    final rawClean = title
+        .replaceAll(RegExp(r'[^a-zA-Z0-9\s_-]'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
+    String shortName;
+    if (rawClean.isEmpty) {
+      shortName = 'Rapat';
+    } else if (rawClean.length <= 75) {
+      shortName = rawClean;
+    } else {
+      final cut = rawClean.substring(0, 75);
+      final lastUnderscore = cut.lastIndexOf('_');
+      shortName = (lastUnderscore > 20) ? cut.substring(0, lastUnderscore) : cut;
+    }
+    final dateTag = DateFormat('yyyyMMdd_HHmm').format(date);
+    return 'Notulensi_${shortName}_$dateTag.$ext';
+  }
+
   /// Format rapi, visual, dan keren siap dibagikan ke WhatsApp dengan ikon elegan
   String toWhatsAppFormat() {
     final buffer = StringBuffer();

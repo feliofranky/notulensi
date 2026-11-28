@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -252,6 +253,23 @@ class MainActivity : FlutterActivity() {
                         } catch (e: Exception) {
                             runOnUiThread { result.success(listOf(path)) }
                         }
+                    }.start()
+                }
+                "compressWavToM4a" -> {
+                    val wavPath = call.argument<String>("wavPath")
+                    val outPath = call.argument<String>("outPath")
+                    if (wavPath.isNullOrEmpty() || outPath.isNullOrEmpty() || !File(wavPath).exists()) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        val compressed = try {
+                            compressWavToM4a(wavPath, outPath)
+                        } catch (_: Exception) {
+                            try { File(outPath).delete() } catch (_: Exception) {}
+                            null
+                        }
+                        runOnUiThread { result.success(compressed) }
                     }.start()
                 }
                 else -> result.notImplemented()
@@ -564,69 +582,252 @@ class MainActivity : FlutterActivity() {
         return listOf(path)
     }
 
+    private data class WavMetadata(
+        val audioFormat: Int,
+        val numChannels: Int,
+        val sampleRate: Int,
+        val byteRate: Int,
+        val blockAlign: Int,
+        val bitsPerSample: Int,
+        val dataOffset: Long,
+        val dataSize: Long
+    )
+
+    private fun parseWavMetadata(raf: RandomAccessFile): WavMetadata? {
+        if (raf.length() <= 44L) return null
+        val riff = ByteArray(12)
+        raf.readFully(riff)
+        val riffId = String(riff, 0, 4, Charsets.US_ASCII)
+        val waveId = String(riff, 8, 4, Charsets.US_ASCII)
+        if (riffId != "RIFF" || waveId != "WAVE") return null
+
+        var audioFormat = 1
+        var numChannels = 1
+        var sampleRate = 16000
+        var byteRate = 32000
+        var blockAlign = 2
+        var bitsPerSample = 16
+        var dataOffset = -1L
+        var dataSize = 0L
+
+        var pos = 12L
+        val chunkHeader = ByteArray(8)
+        while (pos + 8L <= raf.length()) {
+            raf.seek(pos)
+            raf.readFully(chunkHeader)
+            val id = String(chunkHeader, 0, 4, Charsets.US_ASCII)
+            val size = ByteBuffer.wrap(chunkHeader, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+            if (id == "fmt " && size >= 16L) {
+                val fmt = ByteArray(16)
+                raf.readFully(fmt)
+                val bb = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
+                audioFormat = bb.short.toInt() and 0xFFFF
+                numChannels = bb.short.toInt() and 0xFFFF
+                sampleRate = bb.int
+                byteRate = bb.int
+                blockAlign = bb.short.toInt() and 0xFFFF
+                bitsPerSample = bb.short.toInt() and 0xFFFF
+            } else if (id == "data") {
+                dataOffset = pos + 8L
+                dataSize = minOf(size, raf.length() - dataOffset)
+                break
+            }
+            val paddedSize = if (size % 2L == 1L) size + 1L else size
+            pos += 8L + paddedSize
+        }
+
+        if (dataOffset < 0 || dataSize <= 0 || byteRate <= 0) return null
+        return WavMetadata(audioFormat, numChannels, sampleRate, byteRate, blockAlign, bitsPerSample, dataOffset, dataSize)
+    }
+
+    private fun compressWavToM4a(wavPath: String, outPath: String): String? {
+        val wavFile = File(wavPath)
+        val outFile = File(outPath)
+        outFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+        if (outFile.exists()) outFile.delete()
+
+        var codec: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+
+        try {
+            RandomAccessFile(wavFile, "r").use { raf ->
+                val meta = parseWavMetadata(raf) ?: return null
+                if (meta.audioFormat != 1 || meta.bitsPerSample != 16 || meta.numChannels !in 1..2 || meta.sampleRate !in 8000..48000) {
+                    return null
+                }
+
+                val targetBitRate = if (meta.sampleRate >= 44100) 48000 else 32000
+                val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, meta.sampleRate, 1).apply {
+                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                    setInteger(MediaFormat.KEY_BIT_RATE, targetBitRate)
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+                }
+
+                val activeCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+                codec = activeCodec
+                activeCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                activeCodec.start()
+
+                val activeMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                muxer = activeMuxer
+                var trackIndex = -1
+                var lastPtsUs = 0L
+
+                val bufferInfo = MediaCodec.BufferInfo()
+                var bytesRemaining = meta.dataSize
+                var totalMonoSamplesFed = 0L
+                var eosSent = false
+                var eosReceived = false
+
+                raf.seek(meta.dataOffset)
+
+                fun drainOutput(timeoutUs: Long) {
+                    while (true) {
+                        val outIdx = activeCodec.dequeueOutputBuffer(bufferInfo, timeoutUs)
+                        if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                            break
+                        } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                            if (!muxerStarted) {
+                                trackIndex = activeMuxer.addTrack(activeCodec.outputFormat)
+                                activeMuxer.start()
+                                muxerStarted = true
+                            }
+                        } else if (outIdx >= 0) {
+                            val encodedBuf = activeCodec.getOutputBuffer(outIdx)
+                            if (encodedBuf != null && bufferInfo.size > 0 && muxerStarted && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                encodedBuf.position(bufferInfo.offset)
+                                encodedBuf.limit(bufferInfo.offset + bufferInfo.size)
+                                if (bufferInfo.presentationTimeUs < lastPtsUs) {
+                                    bufferInfo.presentationTimeUs = lastPtsUs
+                                }
+                                lastPtsUs = bufferInfo.presentationTimeUs
+                                activeMuxer.writeSampleData(trackIndex, encodedBuf, bufferInfo)
+                            }
+                            activeCodec.releaseOutputBuffer(outIdx, false)
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                eosReceived = true
+                                break
+                            }
+                        }
+                    }
+                }
+
+                while (!eosReceived) {
+                    if (!eosSent) {
+                        val inIdx = activeCodec.dequeueInputBuffer(10_000)
+                        if (inIdx >= 0) {
+                            val inBuf = activeCodec.getInputBuffer(inIdx)
+                            if (inBuf != null) {
+                                inBuf.clear()
+                                if (bytesRemaining <= 0L) {
+                                    val eosPts = (totalMonoSamplesFed * 1_000_000L) / meta.sampleRate
+                                    activeCodec.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    eosSent = true
+                                } else {
+                                    val maxMonoBytes = inBuf.capacity() and -2 // pastikan genap (kelipatan 2 byte/sample)
+                                    val maxReadBytes = if (meta.numChannels == 2) maxMonoBytes * 2 else maxMonoBytes
+                                    val toRead = minOf(maxReadBytes.toLong(), bytesRemaining).toInt()
+                                    val alignedToRead = toRead - (toRead % meta.blockAlign.coerceAtLeast(2))
+                                    if (alignedToRead <= 0) {
+                                        bytesRemaining = 0L
+                                        val eosPts = (totalMonoSamplesFed * 1_000_000L) / meta.sampleRate
+                                        activeCodec.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                        eosSent = true
+                                    } else {
+                                        val raw = ByteArray(alignedToRead)
+                                        val actualRead = raf.read(raw, 0, alignedToRead)
+                                        if (actualRead <= 0) {
+                                            bytesRemaining = 0L
+                                            val eosPts = (totalMonoSamplesFed * 1_000_000L) / meta.sampleRate
+                                            activeCodec.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                            eosSent = true
+                                        } else {
+                                            bytesRemaining -= actualRead
+                                            val monoBytes: ByteArray
+                                            if (meta.numChannels == 2) {
+                                                val samplePairs = actualRead / 4
+                                                monoBytes = ByteArray(samplePairs * 2)
+                                                val inBb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                                                val outBb = ByteBuffer.wrap(monoBytes).order(ByteOrder.LITTLE_ENDIAN)
+                                                for (s in 0 until samplePairs) {
+                                                    val left = inBb.short.toInt()
+                                                    val right = inBb.short.toInt()
+                                                    outBb.putShort(((left + right) / 2).toShort())
+                                                }
+                                            } else {
+                                                monoBytes = if (actualRead == raw.size) raw else raw.copyOf(actualRead)
+                                            }
+                                            val ptsUs = (totalMonoSamplesFed * 1_000_000L) / meta.sampleRate
+                                            totalMonoSamplesFed += (monoBytes.size / 2L)
+                                            inBuf.put(monoBytes)
+                                            activeCodec.queueInputBuffer(inIdx, 0, monoBytes.size, ptsUs, 0)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    drainOutput(if (eosSent) 10_000 else 0)
+                }
+            }
+
+            if (muxerStarted) {
+                muxer?.stop()
+                muxerStarted = false
+            }
+            muxer?.release()
+            muxer = null
+            codec?.stop()
+            codec?.release()
+            codec = null
+
+            if (!outFile.exists() || outFile.length() <= 1024L) {
+                outFile.delete()
+                return null
+            }
+
+            // Validasi ketat durasi M4A hasil kompresi harus sesuai dengan WAV asli
+            val wavDur = extractAudioDurationSeconds(wavPath)
+            val m4aDur = extractAudioDurationSeconds(outFile.absolutePath)
+            if (m4aDur <= 0 || (wavDur > 0 && kotlin.math.abs(wavDur - m4aDur) > 5)) {
+                outFile.delete()
+                return null
+            }
+
+            return outFile.absolutePath
+        } catch (_: Exception) {
+            try { outFile.delete() } catch (_: Exception) {}
+            return null
+        } finally {
+            try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+            try { codec?.stop() } catch (_: Exception) {}
+            try { codec?.release() } catch (_: Exception) {}
+        }
+    }
+
     private fun splitWavFile(sourceFile: File, segmentSeconds: Int, outDir: File): List<String> {
         val chunks = mutableListOf<String>()
         RandomAccessFile(sourceFile, "r").use { raf ->
-            if (raf.length() <= 44L) return listOf(sourceFile.absolutePath)
-
-            val riff = ByteArray(12)
-            raf.readFully(riff)
-            val riffId = String(riff, 0, 4, Charsets.US_ASCII)
-            val waveId = String(riff, 8, 4, Charsets.US_ASCII)
-            if (riffId != "RIFF" || waveId != "WAVE") return emptyList()
-
-            var numChannels = 1
-            var sampleRate = 16000
-            var byteRate = 32000
-            var blockAlign = 2
-            var bitsPerSample = 16
-            var dataOffset = -1L
-            var dataSize = 0L
-
-            var pos = 12L
-            val chunkHeader = ByteArray(8)
-            while (pos + 8L <= raf.length()) {
-                raf.seek(pos)
-                raf.readFully(chunkHeader)
-                val id = String(chunkHeader, 0, 4, Charsets.US_ASCII)
-                val size = ByteBuffer.wrap(chunkHeader, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
-                if (id == "fmt " && size >= 16L) {
-                    val fmt = ByteArray(16)
-                    raf.readFully(fmt)
-                    val bb = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
-                    bb.short // audioFormat
-                    numChannels = bb.short.toInt() and 0xFFFF
-                    sampleRate = bb.int
-                    byteRate = bb.int
-                    blockAlign = bb.short.toInt() and 0xFFFF
-                    bitsPerSample = bb.short.toInt() and 0xFFFF
-                } else if (id == "data") {
-                    dataOffset = pos + 8L
-                    dataSize = minOf(size, raf.length() - dataOffset)
-                    break
-                }
-                val paddedSize = if (size % 2L == 1L) size + 1L else size
-                pos += 8L + paddedSize
-            }
-
-            if (dataOffset < 0 || dataSize <= 0 || byteRate <= 0) return emptyList()
-            val align = blockAlign.coerceAtLeast(1)
-            var bytesPerSegment = segmentSeconds.toLong() * byteRate.toLong()
+            val meta = parseWavMetadata(raf) ?: return emptyList()
+            val align = meta.blockAlign.coerceAtLeast(1)
+            var bytesPerSegment = segmentSeconds.toLong() * meta.byteRate.toLong()
             bytesPerSegment = (bytesPerSegment / align) * align
             if (bytesPerSegment <= 0) return emptyList()
 
-            if (dataSize <= bytesPerSegment) return listOf(sourceFile.absolutePath)
+            if (meta.dataSize <= bytesPerSegment) return listOf(sourceFile.absolutePath)
 
             val buffer = ByteArray(256 * 1024)
             var writtenTotal = 0L
             var partIndex = 1
-            raf.seek(dataOffset)
+            raf.seek(meta.dataOffset)
 
-            while (writtenTotal < dataSize) {
-                val partDataSize = minOf(bytesPerSegment, dataSize - writtenTotal)
+            while (writtenTotal < meta.dataSize) {
+                val partDataSize = minOf(bytesPerSegment, meta.dataSize - writtenTotal)
                 val outFile = File(outDir, "part_${partIndex}.wav")
                 FileOutputStream(outFile).use { fos ->
-                    fos.write(buildWavHeader(partDataSize, numChannels, sampleRate, byteRate, align, bitsPerSample))
+                    fos.write(buildWavHeader(partDataSize, meta.numChannels, meta.sampleRate, meta.byteRate, align, meta.bitsPerSample))
                     var partRemaining = partDataSize
                     while (partRemaining > 0) {
                         val toRead = minOf(buffer.size.toLong(), partRemaining).toInt()

@@ -81,6 +81,7 @@ class GeminiService {
   ];
 
   static const int _inlineThresholdBytes = 8 * 1024 * 1024; // >8 MB pakai Resumable Files API
+  static const int _wavCompressThresholdBytes = 15 * 1024 * 1024; // >15 MB WAV dikompresi ke M4A
   static const int _chunkThresholdSeconds = 50 * 60; // >50 menit dipecah otomatis
   static const int _chunkSegmentSeconds = 45 * 60; // 45 menit/bagian (~86K token, aman di bawah 250K TPM)
   static const int _largeWavThresholdBytes = 90 * 1024 * 1024;
@@ -201,11 +202,38 @@ class GeminiService {
     if (effectiveDuration <= 0) {
       effectiveDuration = await _probeAudioDurationSeconds(audioPath);
     }
-    final fileSize = await file.length();
+    final originalSize = await file.length();
+
+    // Kompresi otomatis WAV >15 MB ke M4A (AAC-LC) dengan pengaman Atomic Swap:
+    // WAV asli tidak dihapus di sini; baru dihapus oleh pemanggil setelah notulensi sukses tersimpan.
+    String workingAudioPath = audioPath;
+    String? createdCompressedM4a;
+    if (audioPath.toLowerCase().endsWith('.wav') && originalSize > _wavCompressThresholdBytes) {
+      onProgress?.call('Mengompresi audio WAV ke M4A agar unggah lebih cepat...');
+      try {
+        final compressedOutPath = p.join(
+          p.dirname(audioPath),
+          '${p.basenameWithoutExtension(audioPath)}_opt_${DateTime.now().millisecondsSinceEpoch}.m4a',
+        );
+        final compressedPath = await _filesChannel.invokeMethod<String>(
+          'compressWavToM4a',
+          {'wavPath': audioPath, 'outPath': compressedOutPath},
+        );
+        if (compressedPath != null && compressedPath.isNotEmpty && File(compressedPath).existsSync()) {
+          workingAudioPath = compressedPath;
+          createdCompressedM4a = compressedPath;
+        }
+      } catch (_) {
+        workingAudioPath = audioPath;
+        createdCompressedM4a = null;
+      }
+    }
+
+    final workingSize = await File(workingAudioPath).length();
 
     // Tentukan apakah perlu pemecahan audio otomatis (rapat panjang >50 menit atau WAV >90 MB)
-    final needsSplit = effectiveDuration > _chunkThresholdSeconds || fileSize > _largeWavThresholdBytes;
-    List<String> chunkPaths = [audioPath];
+    final needsSplit = effectiveDuration > _chunkThresholdSeconds || workingSize > _largeWavThresholdBytes;
+    List<String> chunkPaths = [workingAudioPath];
     Directory? tempChunkDir;
 
     if (needsSplit) {
@@ -219,7 +247,7 @@ class GeminiService {
         final result = await _filesChannel.invokeMethod<List<dynamic>>(
           'splitAudio',
           {
-            'path': audioPath,
+            'path': workingAudioPath,
             'segmentSeconds': _chunkSegmentSeconds,
             'outputDir': tempChunkDir.path,
           },
@@ -228,10 +256,10 @@ class GeminiService {
           chunkPaths = result.map((e) => e.toString()).where((pStr) => File(pStr).existsSync()).toList();
         }
       } catch (_) {
-        chunkPaths = [audioPath];
+        chunkPaths = [workingAudioPath];
       }
       if (chunkPaths.isEmpty) {
-        chunkPaths = [audioPath];
+        chunkPaths = [workingAudioPath];
       }
     }
 
@@ -246,7 +274,7 @@ class GeminiService {
         onProgress?.call('Menyusun notulensi, keputusan, & action items...');
         return _parseResult(
           rawText: rawText,
-          audioPath: audioPath,
+          audioPath: workingAudioPath,
           durationSeconds: effectiveDuration,
           existingId: existingId,
           existingDate: existingDate,
@@ -315,11 +343,20 @@ class GeminiService {
 
       return _parseResult(
         rawText: mergedRaw,
-        audioPath: audioPath,
+        audioPath: workingAudioPath,
         durationSeconds: effectiveDuration,
         existingId: existingId,
         existingDate: existingDate,
       );
+    } catch (e) {
+      // Jika AI gagal, bersihkan file M4A hasil kompresi sementara agar WAV asli tetap utuh
+      if (createdCompressedM4a != null) {
+        try {
+          final cf = File(createdCompressedM4a);
+          if (await cf.exists()) await cf.delete();
+        } catch (_) {}
+      }
+      rethrow;
     } finally {
       // Hapus seluruh berkas potongan sementara di cache HP (berkas asli tetap aman)
       if (tempChunkDir != null) {

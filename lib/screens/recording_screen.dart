@@ -177,8 +177,9 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
         });
       }
 
+      final originalAudioPath = _cachedAudioPath!;
       final note = await GeminiService.processMeetingAudio(
-        audioPath: _cachedAudioPath!,
+        audioPath: originalAudioPath,
         durationSeconds: _secondsRecorded,
         apiKeys: apiKeys,
         onProgress: (status) {
@@ -190,13 +191,31 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
         },
       );
 
-      // Jika user sudah membatalkan proses di tengah jalan, abaikan hasil lama ini sepenuhnya
-      if (myGen != _processGeneration) return;
+      // Jika user sudah membatalkan proses di tengah jalan, bersihkan file kompresi baru (jika ada) & abaikan hasil lama
+      if (myGen != _processGeneration) {
+        if (note.audioPath != null && note.audioPath != originalAudioPath) {
+          try {
+            final orphan = File(note.audioPath!);
+            if (await orphan.exists()) await orphan.delete();
+          } catch (_) {}
+        }
+        return;
+      }
 
       _processingTimer?.cancel();
 
       // Simpan langsung ke database lokal HP agar history langsung ter-update
       await StorageService.saveNote(note);
+
+      // Atomic Swap: hapus WAV lama (jika ada) setelah notulensi & M4A baru sukses tersimpan
+      if (note.audioPath != null && note.audioPath != originalAudioPath) {
+        try {
+          final oldWav = File(originalAudioPath);
+          if (await oldWav.exists()) {
+            await oldWav.delete();
+          }
+        } catch (_) {}
+      }
 
       // Lepaskan WakeLock & Keep-Screen-On setelah seluruh proses tuntas
       await _audioService.releaseKeepAwake();

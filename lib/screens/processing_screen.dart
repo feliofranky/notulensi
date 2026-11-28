@@ -87,6 +87,16 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
       note.isDraft = false;
       await StorageService.saveNote(note);
 
+      // Atomic Swap: hapus WAV lama hanya setelah M4A hasil kompresi & notulensi sukses tersimpan
+      if (note.audioPath != null && note.audioPath != audioPath) {
+        try {
+          final oldWav = File(audioPath);
+          if (await oldWav.exists()) {
+            await oldWav.delete();
+          }
+        } catch (_) {}
+      }
+
       _timer?.cancel();
       await _audioService.releaseKeepAwake();
 

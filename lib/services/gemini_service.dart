@@ -441,6 +441,11 @@ class GeminiService {
                   lastSafeError = _sanitizeError(e.message);
                   continue;
                 }
+                if (!e.isRetryableWithFallback) {
+                  throw Exception(_sanitizeError(e.message));
+                }
+                lastSafeError = _sanitizeError(e.message);
+                continue;
               }
               lastSafeError = _sanitizeError(e.toString());
               continue;
@@ -528,7 +533,7 @@ class GeminiService {
     }
   }
 
-  /// Upload streaming bertahap (4 MB/chunk) menggunakan Gemini Resumable Files API (aman RAM, maks 2 GB)
+  /// Upload streaming bertahap (kelipatan 8 MB sesuai X-Goog-Upload-Chunk-Granularity) via Gemini Resumable Files API
   static Future<_UploadedFileInfo> _uploadToFilesApi({
     required String filePath,
     required String mimeType,
@@ -564,17 +569,28 @@ class GeminiService {
     }
 
     String? uploadUrl;
+    int chunkGranularity = 8 * 1024 * 1024; // Default 8 MiB (8,388,608 bytes) sesuai batas server Google
     startRes.headers.forEach((k, v) {
-      if (k.toLowerCase() == 'x-goog-upload-url') {
+      final lk = k.toLowerCase();
+      if (lk == 'x-goog-upload-url') {
         uploadUrl = v;
+      } else if (lk == 'x-goog-upload-chunk-granularity') {
+        final parsed = int.tryParse(v.trim());
+        if (parsed != null && parsed > 0) {
+          chunkGranularity = parsed;
+        }
       }
     });
     if (uploadUrl == null || uploadUrl!.isEmpty) {
       throw Exception('Gagal memulai sesi unggah audio ke server AI.');
     }
 
-    // 2. Kirim file dalam potongan 4 MB agar RAM tetap rendah & kebal timeout
-    const int uploadChunkSize = 4 * 1024 * 1024;
+    // Pastikan ukuran chunk selalu kelipatan utuh dari chunkGranularity (minimal ~8 MB)
+    const int targetChunkBytes = 8 * 1024 * 1024;
+    final int multiplier = targetChunkBytes >= chunkGranularity ? (targetChunkBytes ~/ chunkGranularity) : 1;
+    final int uploadChunkSize = chunkGranularity * multiplier;
+
+    // 2. Kirim file bertahap sesuai granularitas server agar RAM tetap rendah & kebal timeout
     final raf = await file.open(mode: FileMode.read);
     http.Response? finalUploadRes;
 
@@ -596,9 +612,12 @@ class GeminiService {
               },
               body: chunkBytes,
             )
-            .timeout(const Duration(seconds: 120));
+            .timeout(const Duration(seconds: 180));
 
-        if (finalUploadRes.statusCode != 200) {
+        final okStatus = isLast
+            ? (finalUploadRes.statusCode == 200 || finalUploadRes.statusCode == 201)
+            : (finalUploadRes.statusCode == 200 || finalUploadRes.statusCode == 308);
+        if (!okStatus) {
           throw _parseApiException(finalUploadRes);
         }
 

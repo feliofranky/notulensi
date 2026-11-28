@@ -44,6 +44,12 @@ class AudioService {
       bitRate: bitRate,
       sampleRate: sampleRate,
       numChannels: 1,
+      autoGain: true,
+      noiseSuppress: true,
+      echoCancel: false,
+      androidConfig: const AndroidRecordConfig(
+        audioSource: AndroidAudioSource.mic,
+      ),
     );
 
     await _recorder.start(config, path: filePath);

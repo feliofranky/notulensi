@@ -34,6 +34,8 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
 
   StreamSubscription<Amplitude>? _amplitudeSub;
   double _currentAmplitude = -160.0;
+  int _quietTicks = 0;
+  bool _isLowVolumeTip = false;
   final List<double> _waveLevels = List.generate(24, (_) => 0.0);
 
   late final AnimationController _pulseController;
@@ -66,6 +68,17 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
         if (mounted) {
           setState(() {
             _currentAmplitude = amp.current;
+            if (!_isPaused && !_hasStopped) {
+              if (amp.current < -48.0) {
+                _quietTicks++;
+                if (_quietTicks >= 60) {
+                  _isLowVolumeTip = true;
+                }
+              } else if (amp.current >= -38.0) {
+                _quietTicks = 0;
+                _isLowVolumeTip = false;
+              }
+            }
             // Noise gate di -44 dB agar saat hening bar tetap pendek halus,
             // dan saat ada suara berbicara langsung melompat hidup & responsif
             final raw = ((amp.current + 44) / 40).clamp(0.0, 1.0).toDouble();
@@ -532,7 +545,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
 
               const SizedBox(height: 20),
 
-              // GUIDANCE TIP CARD
+              // GUIDANCE TIP CARD (Pasif: berubah halus bila suara sangat pelan, tanpa menyalakan layar saat mati)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
@@ -544,16 +557,26 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withOpacity(0.12),
+                        color: (_isLowVolumeTip ? const Color(0xFFF59E0B) : const Color(0xFF10B981)).withOpacity(0.12),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.mic, size: 16, color: Color(0xFF10B981)),
+                      child: Icon(
+                        _isLowVolumeTip ? Icons.volume_down_rounded : Icons.mic,
+                        size: 16,
+                        color: _isLowVolumeTip ? const Color(0xFFF59E0B) : const Color(0xFF10B981),
+                      ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Posisikan perangkat di tengah meja atau dekat sumber suara untuk tangkapan audio optimal.',
-                        style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+                        _isLowVolumeTip
+                            ? 'Suara terdeteksi pelan — dekatkan perangkat ke pembicara bila memungkinkan.'
+                            : 'Posisikan perangkat di tengah meja atau dekat sumber suara untuk tangkapan audio optimal.',
+                        style: TextStyle(
+                          color: _isLowVolumeTip ? const Color(0xFFFCD34D) : const Color(0xFF94A3B8),
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
                       ),
                     ),
                   ],

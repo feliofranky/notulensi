@@ -67,8 +67,12 @@ class MeetingNote {
   });
 
   String get formattedDuration {
-    final minutes = durationSeconds ~/ 60;
+    final hours = durationSeconds ~/ 3600;
+    final minutes = (durationSeconds % 3600) ~/ 60;
     final seconds = durationSeconds % 60;
+    if (hours > 0) {
+      return '${hours}j ${minutes}m ${seconds}d';
+    }
     if (minutes > 0) {
       return '${minutes}m ${seconds}d';
     }

@@ -10,6 +10,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -19,6 +20,7 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -38,8 +40,10 @@ class MainActivity : FlutterActivity() {
     private var pendingBackupPickResult: MethodChannel.Result? = null
 
     private var mediaPlayer: MediaPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var loadedAudioPath: String? = null
     private var currentPlaybackSpeed: Float = 1.0f
+    private var boostEnabled: Boolean = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -272,6 +276,23 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(compressed) }
                     }.start()
                 }
+                "enhanceAudioIfQuiet" -> {
+                    val srcPath = call.argument<String>("srcPath")
+                    val outPath = call.argument<String>("outPath")
+                    if (srcPath.isNullOrEmpty() || outPath.isNullOrEmpty() || !File(srcPath).exists()) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        val enhanced = try {
+                            enhanceM4aIfQuiet(srcPath, outPath)
+                        } catch (_: Exception) {
+                            try { File(outPath).delete() } catch (_: Exception) {}
+                            null
+                        }
+                        runOnUiThread { result.success(enhanced) }
+                    }.start()
+                }
                 else -> result.notImplemented()
             }
         }
@@ -297,6 +318,14 @@ class MainActivity : FlutterActivity() {
                             mp.prepare()
                             mediaPlayer = mp
                             loadedAudioPath = path
+                            try {
+                                val enhancer = LoudnessEnhancer(mp.audioSessionId)
+                                enhancer.setTargetGain(1200) // +12 dB penguatan aman untuk suara pelan
+                                enhancer.enabled = boostEnabled
+                                loudnessEnhancer = enhancer
+                            } catch (_: Exception) {
+                                loudnessEnhancer = null
+                            }
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                             mediaPlayer?.let { mp ->
@@ -311,6 +340,16 @@ class MainActivity : FlutterActivity() {
                         releasePlayer()
                         result.error("PLAY_ERROR", e.message ?: "Gagal memutar audio", null)
                     }
+                }
+                "setBoost" -> {
+                    boostEnabled = call.argument<Boolean>("boost") ?: false
+                    try {
+                        loudnessEnhancer?.let { enh ->
+                            enh.setTargetGain(1200)
+                            enh.enabled = boostEnabled
+                        }
+                    } catch (_: Exception) {}
+                    result.success(getPlayerStatus())
                 }
                 "setSpeed" -> {
                     val speedArg = call.argument<Double>("speed") ?: 1.0
@@ -362,19 +401,24 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun getPlayerStatus(): Map<String, Any> {
-        val mp = mediaPlayer ?: return mapOf("isPlaying" to false, "positionMs" to 0, "durationMs" to 0)
+        val mp = mediaPlayer ?: return mapOf("isPlaying" to false, "positionMs" to 0, "durationMs" to 0, "isBoosted" to boostEnabled)
         return try {
             mapOf(
                 "isPlaying" to mp.isPlaying,
                 "positionMs" to mp.currentPosition,
-                "durationMs" to mp.duration
+                "durationMs" to mp.duration,
+                "isBoosted" to boostEnabled
             )
         } catch (_: Exception) {
-            mapOf("isPlaying" to false, "positionMs" to 0, "durationMs" to 0)
+            mapOf("isPlaying" to false, "positionMs" to 0, "durationMs" to 0, "isBoosted" to boostEnabled)
         }
     }
 
     private fun releasePlayer() {
+        try {
+            loudnessEnhancer?.release()
+        } catch (_: Exception) {}
+        loudnessEnhancer = null
         try {
             mediaPlayer?.stop()
         } catch (_: Exception) {}
@@ -640,6 +684,64 @@ class MainActivity : FlutterActivity() {
         return WavMetadata(audioFormat, numChannels, sampleRate, byteRate, blockAlign, bitsPerSample, dataOffset, dataSize)
     }
 
+    /**
+     * Noise-gated Soft AGC + Soft Limiter untuk mengangkat suara rapat pelan secara halus
+     * sekaligus menahan lonjakan suara keras mendadak agar tidak pecah/clipping.
+     */
+    private class SoftAgcLimiter(
+        private val targetRms: Double = 0.16,
+        private val maxGain: Double = 5.5,       // maks ~+14.8 dB
+        private val noiseGateRms: Double = 0.004 // ~-48 dBFS: hening/desis tidak diangkat
+    ) {
+        private var currentGain: Double = 1.0
+
+        fun processMonoPcm16(pcmBytes: ByteArray, length: Int) {
+            val sampleCount = length / 2
+            if (sampleCount <= 0) return
+
+            val bb = ByteBuffer.wrap(pcmBytes, 0, sampleCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+            var sumSq = 0.0
+            for (i in 0 until sampleCount) {
+                val s = bb.getShort(i * 2) / 32768.0
+                sumSq += s * s
+            }
+            val rms = kotlin.math.sqrt(sumSq / sampleCount)
+
+            val desiredGain = if (rms < noiseGateRms) {
+                1.0
+            } else {
+                (targetRms / kotlin.math.max(rms, 0.012)).coerceIn(1.0, maxGain)
+            }
+
+            // Smooth attack/release per buffer agar tidak terasa pumping
+            val alpha = if (desiredGain < currentGain) 0.18 else 0.04
+            currentGain += alpha * (desiredGain - currentGain)
+
+            for (i in 0 until sampleCount) {
+                val x = (bb.getShort(i * 2) / 32768.0) * currentGain
+                val absX = kotlin.math.abs(x)
+                val limited = if (absX <= 0.75) {
+                    x
+                } else {
+                    val compressed = 0.75 + 0.23 * kotlin.math.tanh((absX - 0.75) / 0.23)
+                    if (x >= 0) compressed else -compressed
+                }
+                val outSample = (limited * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+                bb.putShort(i * 2, outSample)
+            }
+        }
+    }
+
+    private fun readFullyFromStream(bis: BufferedInputStream, dest: ByteArray, length: Int): Int {
+        var total = 0
+        while (total < length) {
+            val read = bis.read(dest, total, length - total)
+            if (read <= 0) break
+            total += read
+        }
+        return total
+    }
+
     private fun compressWavToM4a(wavPath: String, outPath: String): String? {
         val wavFile = File(wavPath)
         val outFile = File(outPath)
@@ -651,36 +753,46 @@ class MainActivity : FlutterActivity() {
         var muxerStarted = false
 
         try {
-            RandomAccessFile(wavFile, "r").use { raf ->
-                val meta = parseWavMetadata(raf) ?: return null
-                if (meta.audioFormat != 1 || meta.bitsPerSample != 16 || meta.numChannels !in 1..2 || meta.sampleRate !in 8000..48000) {
-                    return null
+            val meta = RandomAccessFile(wavFile, "r").use { raf -> parseWavMetadata(raf) } ?: return null
+            if (meta.audioFormat != 1 || meta.bitsPerSample != 16 || meta.numChannels !in 1..2 || meta.sampleRate !in 8000..48000) {
+                return null
+            }
+
+            val targetBitRate = if (meta.sampleRate >= 44100) 48000 else 32000
+            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, meta.sampleRate, 1).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, targetBitRate)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+            }
+
+            val activeCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            codec = activeCodec
+            activeCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            activeCodec.start()
+
+            val activeMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = activeMuxer
+            var trackIndex = -1
+            var lastPtsUs = 0L
+
+            val bufferInfo = MediaCodec.BufferInfo()
+            val agcLimiter = SoftAgcLimiter()
+            var bytesRemaining = meta.dataSize
+            var totalMonoSamplesFed = 0L
+            var eosSent = false
+            var eosReceived = false
+
+            BufferedInputStream(FileInputStream(wavFile), 256 * 1024).use { bis ->
+                var toSkip = meta.dataOffset
+                while (toSkip > 0L) {
+                    val skipped = bis.skip(toSkip)
+                    if (skipped <= 0L) {
+                        if (bis.read() == -1) break
+                        toSkip--
+                    } else {
+                        toSkip -= skipped
+                    }
                 }
-
-                val targetBitRate = if (meta.sampleRate >= 44100) 48000 else 32000
-                val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, meta.sampleRate, 1).apply {
-                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                    setInteger(MediaFormat.KEY_BIT_RATE, targetBitRate)
-                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
-                }
-
-                val activeCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-                codec = activeCodec
-                activeCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                activeCodec.start()
-
-                val activeMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                muxer = activeMuxer
-                var trackIndex = -1
-                var lastPtsUs = 0L
-
-                val bufferInfo = MediaCodec.BufferInfo()
-                var bytesRemaining = meta.dataSize
-                var totalMonoSamplesFed = 0L
-                var eosSent = false
-                var eosReceived = false
-
-                raf.seek(meta.dataOffset)
 
                 fun drainOutput(timeoutUs: Long) {
                     while (true) {
@@ -725,7 +837,7 @@ class MainActivity : FlutterActivity() {
                                     activeCodec.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                     eosSent = true
                                 } else {
-                                    val maxMonoBytes = inBuf.capacity() and -2 // pastikan genap (kelipatan 2 byte/sample)
+                                    val maxMonoBytes = inBuf.capacity() and -2
                                     val maxReadBytes = if (meta.numChannels == 2) maxMonoBytes * 2 else maxMonoBytes
                                     val toRead = minOf(maxReadBytes.toLong(), bytesRemaining).toInt()
                                     val alignedToRead = toRead - (toRead % meta.blockAlign.coerceAtLeast(2))
@@ -736,7 +848,7 @@ class MainActivity : FlutterActivity() {
                                         eosSent = true
                                     } else {
                                         val raw = ByteArray(alignedToRead)
-                                        val actualRead = raf.read(raw, 0, alignedToRead)
+                                        val actualRead = readFullyFromStream(bis, raw, alignedToRead)
                                         if (actualRead <= 0) {
                                             bytesRemaining = 0L
                                             val eosPts = (totalMonoSamplesFed * 1_000_000L) / meta.sampleRate
@@ -758,6 +870,7 @@ class MainActivity : FlutterActivity() {
                                             } else {
                                                 monoBytes = if (actualRead == raw.size) raw else raw.copyOf(actualRead)
                                             }
+                                            agcLimiter.processMonoPcm16(monoBytes, monoBytes.size)
                                             val ptsUs = (totalMonoSamplesFed * 1_000_000L) / meta.sampleRate
                                             totalMonoSamplesFed += (monoBytes.size / 2L)
                                             inBuf.put(monoBytes)
@@ -804,6 +917,329 @@ class MainActivity : FlutterActivity() {
             try { muxer?.release() } catch (_: Exception) {}
             try { codec?.stop() } catch (_: Exception) {}
             try { codec?.release() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Cek cepat level suara file M4A; hanya jika terdeteksi pelan, jalankan Soft AGC + Limiter
+     * lalu re-encode ke M4A baru (jika sudah normal, langsung lewati tanpa re-encode).
+     */
+    private fun enhanceM4aIfQuiet(srcPath: String, outPath: String): String? {
+        val srcFile = File(srcPath)
+        val outFile = File(outPath)
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var encoder: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+
+        try {
+            extractor.setDataSource(srcFile.absolutePath)
+            var audioTrack = -1
+            var inFormat: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    audioTrack = i
+                    inFormat = fmt
+                    break
+                }
+            }
+            if (audioTrack < 0 || inFormat == null) return null
+
+            val inMime = inFormat.getString(MediaFormat.KEY_MIME) ?: return null
+            val durationUs = if (inFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                inFormat.getLong(MediaFormat.KEY_DURATION)
+            } else {
+                extractAudioDurationSeconds(srcPath) * 1_000_000L
+            }
+
+            extractor.selectTrack(audioTrack)
+            val activeDecoder = MediaCodec.createDecoderByType(inMime)
+            decoder = activeDecoder
+            activeDecoder.configure(inFormat, null, null, 0)
+            activeDecoder.start()
+
+            // Tahap 1: Probe cepat maksimal 5 titik sampel (masing-masing 1,5 detik)
+            val probeInfo = MediaCodec.BufferInfo()
+            val samplePoints = if (durationUs > 10_000_000L) {
+                listOf(0L, durationUs / 5, (durationUs * 2) / 5, (durationUs * 3) / 5, (durationUs * 4) / 5)
+            } else {
+                listOf(0L)
+            }
+
+            var speechSumSq = 0.0
+            var speechSamples = 0L
+            var maxPeak = 0.0
+            var decodedChannels = inFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var decodedSampleRate = inFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+
+            for (seekUs in samplePoints) {
+                extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                activeDecoder.flush()
+                var windowSamples = 0L
+                val maxWindowSamples = decodedSampleRate.toLong() * 2L
+                var doneWindow = false
+                var inputDone = false
+
+                while (!doneWindow) {
+                    if (!inputDone) {
+                        val inIdx = activeDecoder.dequeueInputBuffer(5_000)
+                        if (inIdx >= 0) {
+                            val buf = activeDecoder.getInputBuffer(inIdx)
+                            if (buf != null) {
+                                val size = extractor.readSampleData(buf, 0)
+                                if (size < 0) {
+                                    activeDecoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    inputDone = true
+                                } else {
+                                    activeDecoder.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
+                                    extractor.advance()
+                                }
+                            }
+                        }
+                    }
+
+                    val outIdx = activeDecoder.dequeueOutputBuffer(probeInfo, 5_000)
+                    if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val outFmt = activeDecoder.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            decodedChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        }
+                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            decodedSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        }
+                    } else if (outIdx >= 0) {
+                        val outBuf = activeDecoder.getOutputBuffer(outIdx)
+                        if (outBuf != null && probeInfo.size > 0) {
+                            outBuf.position(probeInfo.offset)
+                            outBuf.limit(probeInfo.offset + probeInfo.size)
+                            val pcm = ByteArray(probeInfo.size)
+                            outBuf.get(pcm)
+                            val bb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+                            val n = pcm.size / 2
+                            var frameSq = 0.0
+                            for (i in 0 until n) {
+                                val v = kotlin.math.abs(bb.getShort(i * 2) / 32768.0)
+                                if (v > maxPeak) maxPeak = v
+                                frameSq += v * v
+                            }
+                            if (n > 0) {
+                                val frameRms = kotlin.math.sqrt(frameSq / n)
+                                if (frameRms > 0.004) {
+                                    speechSumSq += frameSq
+                                    speechSamples += n
+                                }
+                                windowSamples += n / decodedChannels.coerceAtLeast(1)
+                            }
+                        }
+                        activeDecoder.releaseOutputBuffer(outIdx, false)
+                        if ((probeInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 || windowSamples >= maxWindowSamples) {
+                            doneWindow = true
+                        }
+                    } else if (inputDone && outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        doneWindow = true
+                    }
+                }
+            }
+
+            if (speechSamples == 0L) return null // Hening total, biar Gemini deteksi is_empty_audio
+            val avgSpeechRms = kotlin.math.sqrt(speechSumSq / speechSamples)
+            if (avgSpeechRms >= 0.045 || maxPeak >= 0.35) {
+                return null // Suara sudah cukup lantang, tidak perlu re-encode
+            }
+
+            // Tahap 2: Suara terdeteksi pelan -> Decode ulang penuh, terapkan Soft AGC + Limiter, encode ke M4A
+            outFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            if (outFile.exists()) outFile.delete()
+
+            extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            activeDecoder.flush()
+
+            val targetRate = decodedSampleRate.coerceIn(8000, 48000)
+            val targetBitRate = if (targetRate >= 44100) 48000 else 32000
+            val encFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, targetRate, 1).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, targetBitRate)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 32768)
+            }
+
+            val activeEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            encoder = activeEncoder
+            activeEncoder.configure(encFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            activeEncoder.start()
+
+            val activeMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = activeMuxer
+            var trackIndex = -1
+            var lastPtsUs = 0L
+            var totalMonoSamplesFed = 0L
+            val agcLimiter = SoftAgcLimiter()
+
+            val decInfo = MediaCodec.BufferInfo()
+            val encInfo = MediaCodec.BufferInfo()
+            var decInputDone = false
+            var decOutputDone = false
+            var encInputDone = false
+            var encOutputDone = false
+
+            fun drainEncoder(timeoutUs: Long) {
+                while (true) {
+                    val eOut = activeEncoder.dequeueOutputBuffer(encInfo, timeoutUs)
+                    if (eOut == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break
+                    } else if (eOut == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        if (!muxerStarted) {
+                            trackIndex = activeMuxer.addTrack(activeEncoder.outputFormat)
+                            activeMuxer.start()
+                            muxerStarted = true
+                        }
+                    } else if (eOut >= 0) {
+                        val eBuf = activeEncoder.getOutputBuffer(eOut)
+                        if (eBuf != null && encInfo.size > 0 && muxerStarted && (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            eBuf.position(encInfo.offset)
+                            eBuf.limit(encInfo.offset + encInfo.size)
+                            if (encInfo.presentationTimeUs < lastPtsUs) {
+                                encInfo.presentationTimeUs = lastPtsUs
+                            }
+                            lastPtsUs = encInfo.presentationTimeUs
+                            activeMuxer.writeSampleData(trackIndex, eBuf, encInfo)
+                        }
+                        activeEncoder.releaseOutputBuffer(eOut, false)
+                        if ((encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            encOutputDone = true
+                            break
+                        }
+                    }
+                }
+            }
+
+            fun feedEncoder(monoBytes: ByteArray) {
+                var offset = 0
+                while (offset < monoBytes.size) {
+                    val eIn = activeEncoder.dequeueInputBuffer(10_000)
+                    if (eIn >= 0) {
+                        val eBuf = activeEncoder.getInputBuffer(eIn)
+                        if (eBuf != null) {
+                            eBuf.clear()
+                            val chunkLen = minOf(eBuf.capacity() and -2, monoBytes.size - offset)
+                            val ptsUs = (totalMonoSamplesFed * 1_000_000L) / targetRate
+                            totalMonoSamplesFed += (chunkLen / 2L)
+                            eBuf.put(monoBytes, offset, chunkLen)
+                            activeEncoder.queueInputBuffer(eIn, 0, chunkLen, ptsUs, 0)
+                            offset += chunkLen
+                        }
+                    }
+                    drainEncoder(0)
+                }
+            }
+
+            while (!encOutputDone) {
+                if (!decInputDone) {
+                    val dIn = activeDecoder.dequeueInputBuffer(5_000)
+                    if (dIn >= 0) {
+                        val dBuf = activeDecoder.getInputBuffer(dIn)
+                        if (dBuf != null) {
+                            val size = extractor.readSampleData(dBuf, 0)
+                            if (size < 0) {
+                                activeDecoder.queueInputBuffer(dIn, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                decInputDone = true
+                            } else {
+                                activeDecoder.queueInputBuffer(dIn, 0, size, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+
+                if (!decOutputDone) {
+                    val dOut = activeDecoder.dequeueOutputBuffer(decInfo, 5_000)
+                    if (dOut == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val outFmt = activeDecoder.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            decodedChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        }
+                    } else if (dOut >= 0) {
+                        val dBuf = activeDecoder.getOutputBuffer(dOut)
+                        if (dBuf != null && decInfo.size > 0) {
+                            dBuf.position(decInfo.offset)
+                            dBuf.limit(decInfo.offset + decInfo.size)
+                            val rawPcm = ByteArray(decInfo.size)
+                            dBuf.get(rawPcm)
+                            val monoBytes: ByteArray = if (decodedChannels >= 2) {
+                                val step = decodedChannels * 2
+                                val count = rawPcm.size / step
+                                val out = ByteArray(count * 2)
+                                val inBb = ByteBuffer.wrap(rawPcm).order(ByteOrder.LITTLE_ENDIAN)
+                                val outBb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+                                for (i in 0 until count) {
+                                    var sum = 0
+                                    for (c in 0 until decodedChannels) {
+                                        sum += inBb.short.toInt()
+                                    }
+                                    outBb.putShort((sum / decodedChannels).toShort())
+                                }
+                                out
+                            } else {
+                                rawPcm
+                            }
+                            agcLimiter.processMonoPcm16(monoBytes, monoBytes.size)
+                            feedEncoder(monoBytes)
+                        }
+                        activeDecoder.releaseOutputBuffer(dOut, false)
+                        if ((decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            decOutputDone = true
+                        }
+                    }
+                } else if (!encInputDone) {
+                    val eIn = activeEncoder.dequeueInputBuffer(10_000)
+                    if (eIn >= 0) {
+                        val eosPts = (totalMonoSamplesFed * 1_000_000L) / targetRate
+                        activeEncoder.queueInputBuffer(eIn, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        encInputDone = true
+                    }
+                }
+                drainEncoder(if (encInputDone) 10_000 else 0)
+            }
+
+            if (muxerStarted) {
+                muxer?.stop()
+                muxerStarted = false
+            }
+            muxer?.release()
+            muxer = null
+            encoder?.stop()
+            encoder?.release()
+            encoder = null
+            decoder?.stop()
+            decoder?.release()
+            decoder = null
+
+            if (!outFile.exists() || outFile.length() <= 1024L) {
+                outFile.delete()
+                return null
+            }
+
+            val srcDur = extractAudioDurationSeconds(srcPath)
+            val dstDur = extractAudioDurationSeconds(outFile.absolutePath)
+            if (dstDur <= 0 || (srcDur > 0 && kotlin.math.abs(srcDur - dstDur) > 5)) {
+                outFile.delete()
+                return null
+            }
+
+            return outFile.absolutePath
+        } catch (_: Exception) {
+            try { outFile.delete() } catch (_: Exception) {}
+            return null
+        } finally {
+            try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { decoder?.stop() } catch (_: Exception) {}
+            try { decoder?.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
         }
     }
 

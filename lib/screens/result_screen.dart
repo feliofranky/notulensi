@@ -34,6 +34,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   // Mini Audio Player state
   bool _hasAudioFile = false;
   bool _isPlaying = false;
+  bool _isBoosted = false;
   int _positionMs = 0;
   int _durationMs = 0;
   double _playbackSpeed = 1.0;
@@ -108,6 +109,18 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
     } catch (_) {}
   }
 
+  Future<void> _toggleBoost() async {
+    final nextBoost = !_isBoosted;
+    setState(() => _isBoosted = nextBoost);
+    try {
+      final status = await _playerChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'setBoost',
+        {'boost': nextBoost},
+      );
+      _applyPlayerStatus(status);
+    } catch (_) {}
+  }
+
   String _formatSpeedLabel(double speed) {
     if (speed == 1.0) return '1x';
     if (speed == 2.0) return '2x';
@@ -146,6 +159,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
     if (status == null || !mounted) return;
     setState(() {
       _isPlaying = status['isPlaying'] == true;
+      if (status['isBoosted'] is bool) {
+        _isBoosted = status['isBoosted'] == true;
+      }
       final pos = (status['positionMs'] is int) ? status['positionMs'] as int : 0;
       final dur = (status['durationMs'] is int) ? status['durationMs'] as int : 0;
       if (dur > 0) _durationMs = dur;
@@ -1351,6 +1367,37 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                                   'Ekspor',
                                   style: TextStyle(
                                     color: Color(0xFFCBD5E1),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: _toggleBoost,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: _isBoosted ? const Color(0xFF0F291E) : const Color(0xFF262A34),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.volume_up_rounded,
+                                  size: 12,
+                                  color: _isBoosted ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'Boost',
+                                  style: TextStyle(
+                                    color: _isBoosted ? const Color(0xFF10B981) : const Color(0xFFCBD5E1),
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
                                   ),

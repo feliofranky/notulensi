@@ -161,27 +161,31 @@ class PdfService {
             pw.SizedBox(height: 14),
           ];
 
-          // AGENDA RAPAT (Jika ada)
+          // AGENDA RAPAT (Anti-Orphan Heading)
           if (note.agenda.isNotEmpty) {
             widgets.add(
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'AGENDA RAPAT',
-                    style: pw.TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: pw.FontWeight.bold,
-                      color: darkColor,
-                      letterSpacing: 0.8,
+              pw.Inseparable(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'AGENDA RAPAT',
+                      style: pw.TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: darkColor,
+                        letterSpacing: 0.8,
+                      ),
                     ),
-                  ),
-                  pw.SizedBox(height: 8),
-                  for (int i = 0; i < note.agenda.length; i++)
-                    _buildDecisionRow(i + 1, note.agenda[i], primaryColor, darkColor),
-                ],
+                    pw.SizedBox(height: 8),
+                    _buildDecisionRow(1, note.agenda.first, primaryColor, darkColor),
+                  ],
+                ),
               ),
             );
+            for (int i = 1; i < note.agenda.length; i++) {
+              widgets.add(_buildDecisionRow(i + 1, note.agenda[i], primaryColor, darkColor));
+            }
             widgets.add(pw.SizedBox(height: 16));
           }
 
@@ -224,21 +228,23 @@ class PdfService {
           // KEPUTUSAN RAPAT (Justify + Anti Orphan Heading)
           if (note.decisions.isNotEmpty) {
             widgets.add(
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'KEPUTUSAN RAPAT',
-                    style: pw.TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: pw.FontWeight.bold,
-                      color: darkColor,
-                      letterSpacing: 0.8,
+              pw.Inseparable(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'KEPUTUSAN RAPAT',
+                      style: pw.TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: darkColor,
+                        letterSpacing: 0.8,
+                      ),
                     ),
-                  ),
-                  pw.SizedBox(height: 8),
-                  _buildDecisionRow(1, note.decisions.first, primaryColor, darkColor),
-                ],
+                    pw.SizedBox(height: 8),
+                    _buildDecisionRow(1, note.decisions.first, primaryColor, darkColor),
+                  ],
+                ),
               ),
             );
 
@@ -248,85 +254,56 @@ class PdfService {
             widgets.add(pw.SizedBox(height: 16));
           }
 
-          // ACTION ITEMS & PENANGGUNG JAWAB (dengan kolom Status "Selesai")
+          // ACTION ITEMS & PENANGGUNG JAWAB (Anti-Orphan & aman walau tabel > 1 halaman)
           if (note.actionItems.isNotEmpty) {
-            widgets.add(
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
+            final actionColWidths = {
+              0: const pw.FixedColumnWidth(26),
+              1: const pw.FlexColumnWidth(3.2),
+              2: const pw.FlexColumnWidth(1.3),
+              3: const pw.FlexColumnWidth(1.0),
+              4: const pw.FlexColumnWidth(0.9),
+            };
+
+            pw.TableRow buildActionRow(int idx, ActionItem item) {
+              final isEven = idx % 2 == 1;
+              return pw.TableRow(
+                decoration: pw.BoxDecoration(color: isEven ? lightBg : PdfColors.white),
                 children: [
-                  pw.Text(
-                    'ACTION ITEMS & PENANGGUNG JAWAB',
-                    style: pw.TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: pw.FontWeight.bold,
-                      color: darkColor,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                  pw.SizedBox(height: 8),
-                  pw.Table(
-                    border: pw.TableBorder.all(color: borderColor, width: 0.7),
-                    columnWidths: {
-                      0: const pw.FixedColumnWidth(26),
-                      1: const pw.FlexColumnWidth(3.2),
-                      2: const pw.FlexColumnWidth(1.3),
-                      3: const pw.FlexColumnWidth(1.0),
-                      4: const pw.FlexColumnWidth(0.9),
-                    },
-                    children: [
-                      // Table Header
-                      pw.TableRow(
-                        decoration: pw.BoxDecoration(color: primaryColor),
-                        children: [
-                          _tableHeaderCell('No', align: pw.TextAlign.center),
-                          _tableHeaderCell('Tugas / Pekerjaan'),
-                          _tableHeaderCell('PIC'),
-                          _tableHeaderCell('Deadline', align: pw.TextAlign.center),
-                          _tableHeaderCell('Status', align: pw.TextAlign.center),
-                        ],
-                      ),
-                      // Table Rows
-                      ...List.generate(note.actionItems.length, (i) {
-                        final item = note.actionItems[i];
-                        final isEven = i % 2 == 1;
-                        return pw.TableRow(
-                          decoration: pw.BoxDecoration(color: isEven ? lightBg : PdfColors.white),
-                          children: [
-                            _tableDataCell('${i + 1}', darkColor, align: pw.TextAlign.center),
-                            _tableDataCell(item.task, darkColor, align: pw.TextAlign.left),
-                            _tableDataCell(item.pic, darkColor),
-                            _tableDataCell(item.deadline, grayColor, align: pw.TextAlign.center),
-                            _tableDataCell(
-                              item.isCompleted ? 'Selesai' : '-',
-                              item.isCompleted ? primaryColor : grayColor,
-                              align: pw.TextAlign.center,
-                              bold: item.isCompleted,
-                            ),
-                          ],
-                        );
-                      }),
-                    ],
+                  _tableDataCell('${idx + 1}', darkColor, align: pw.TextAlign.center),
+                  _tableDataCell(item.task, darkColor, align: pw.TextAlign.left),
+                  _tableDataCell(item.pic, darkColor),
+                  _tableDataCell(item.deadline, grayColor, align: pw.TextAlign.center),
+                  _tableDataCell(
+                    item.isCompleted ? 'Selesai' : '-',
+                    item.isCompleted ? primaryColor : grayColor,
+                    align: pw.TextAlign.center,
+                    bold: item.isCompleted,
                   ),
                 ],
-              ),
-            );
-            widgets.add(pw.SizedBox(height: 18));
-          }
+              );
+            }
 
-          // ALUR PEMBAHASAN (Judul + Paragraf pertama diikat satu blok agar tidak pernah kepotong halaman)
-          if (transcriptParagraphs.isNotEmpty) {
+            final headerRow = pw.TableRow(
+              decoration: pw.BoxDecoration(color: primaryColor),
+              children: [
+                _tableHeaderCell('No', align: pw.TextAlign.center),
+                _tableHeaderCell('Tugas / Pekerjaan'),
+                _tableHeaderCell('PIC'),
+                _tableHeaderCell('Deadline', align: pw.TextAlign.center),
+                _tableHeaderCell('Status', align: pw.TextAlign.center),
+              ],
+            );
+
+            // Ikat Judul + Header + maksimal 2 baris awal dalam pw.Inseparable agar judul tidak pernah terpisah.
+            // Sisa baris dirender sebagai tabel lanjutan agar aman walau Action Items melebihi 1 halaman.
+            final headCount = note.actionItems.length <= 5 ? note.actionItems.length : 2;
             widgets.add(
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Container(
-                    width: double.infinity,
-                    padding: const pw.EdgeInsets.only(bottom: 6),
-                    decoration: pw.BoxDecoration(
-                      border: pw.Border(bottom: pw.BorderSide(color: borderColor, width: 0.8)),
-                    ),
-                    child: pw.Text(
-                      'ALUR PEMBAHASAN',
+              pw.Inseparable(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'ACTION ITEMS & PENANGGUNG JAWAB',
                       style: pw.TextStyle(
                         fontSize: 11.5,
                         fontWeight: pw.FontWeight.bold,
@@ -334,10 +311,68 @@ class PdfService {
                         letterSpacing: 0.8,
                       ),
                     ),
+                    pw.SizedBox(height: 8),
+                    pw.Table(
+                      border: pw.TableBorder.all(color: borderColor, width: 0.7),
+                      columnWidths: actionColWidths,
+                      children: [
+                        headerRow,
+                        for (int i = 0; i < headCount; i++) buildActionRow(i, note.actionItems[i]),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+
+            if (headCount < note.actionItems.length) {
+              widgets.add(
+                pw.Table(
+                  border: pw.TableBorder(
+                    left: pw.BorderSide(color: borderColor, width: 0.7),
+                    right: pw.BorderSide(color: borderColor, width: 0.7),
+                    bottom: pw.BorderSide(color: borderColor, width: 0.7),
+                    horizontalInside: pw.BorderSide(color: borderColor, width: 0.7),
+                    verticalInside: pw.BorderSide(color: borderColor, width: 0.7),
                   ),
-                  pw.SizedBox(height: 10),
-                  buildTranscriptParagraph(transcriptParagraphs.first),
-                ],
+                  columnWidths: actionColWidths,
+                  children: [
+                    for (int i = headCount; i < note.actionItems.length; i++)
+                      buildActionRow(i, note.actionItems[i]),
+                  ],
+                ),
+              );
+            }
+            widgets.add(pw.SizedBox(height: 18));
+          }
+
+          // ALUR PEMBAHASAN (Judul + Paragraf pertama diikat satu blok agar tidak pernah kepotong halaman)
+          if (transcriptParagraphs.isNotEmpty) {
+            widgets.add(
+              pw.Inseparable(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Container(
+                      width: double.infinity,
+                      padding: const pw.EdgeInsets.only(bottom: 6),
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border(bottom: pw.BorderSide(color: borderColor, width: 0.8)),
+                      ),
+                      child: pw.Text(
+                        'ALUR PEMBAHASAN',
+                        style: pw.TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: darkColor,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ),
+                    pw.SizedBox(height: 10),
+                    buildTranscriptParagraph(transcriptParagraphs.first),
+                  ],
+                ),
               ),
             );
 

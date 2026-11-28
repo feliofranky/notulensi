@@ -227,6 +227,22 @@ class GeminiService {
         workingAudioPath = audioPath;
         createdCompressedM4a = null;
       }
+    } else if (workingAudioPath.toLowerCase().endsWith('.m4a')) {
+      onProgress?.call('Memeriksa kejernihan & level volume audio...');
+      try {
+        final enhancedOutPath = p.join(
+          p.dirname(workingAudioPath),
+          '${p.basenameWithoutExtension(workingAudioPath)}_boost_${DateTime.now().millisecondsSinceEpoch}.m4a',
+        );
+        final enhancedPath = await _filesChannel.invokeMethod<String>(
+          'enhanceAudioIfQuiet',
+          {'srcPath': workingAudioPath, 'outPath': enhancedOutPath},
+        );
+        if (enhancedPath != null && enhancedPath.isNotEmpty && File(enhancedPath).existsSync()) {
+          workingAudioPath = enhancedPath;
+          createdCompressedM4a = enhancedPath;
+        }
+      } catch (_) {}
     }
 
     final workingSize = await File(workingAudioPath).length();

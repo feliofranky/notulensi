@@ -231,13 +231,20 @@ class GeminiService {
 
     final workingSize = await File(workingAudioPath).length();
 
-    // Tentukan apakah perlu pemecahan audio otomatis (rapat panjang >50 menit atau WAV >90 MB)
+    // Tentukan apakah perlu pemecahan audio otomatis (rapat panjang >50 menit / WAV >90 MB)
+    // atau remux bersih M4A (menghapus CSD-0 stray sample & atom co64 dari MediaRecorder Xiaomi)
     final needsSplit = effectiveDuration > _chunkThresholdSeconds || workingSize > _largeWavThresholdBytes;
+    final lowerWorking = workingAudioPath.toLowerCase();
+    final needsRemuxM4a = (lowerWorking.endsWith('.m4a') || lowerWorking.endsWith('.mp4')) && createdCompressedM4a == null;
     List<String> chunkPaths = [workingAudioPath];
     Directory? tempChunkDir;
 
-    if (needsSplit) {
-      onProgress?.call('Menyiapkan segmen audio untuk rapat berdurasi panjang...');
+    if (needsSplit || needsRemuxM4a) {
+      onProgress?.call(
+        needsSplit
+            ? 'Menyiapkan segmen audio untuk rapat berdurasi panjang...'
+            : 'Menyiapkan kontainer audio...',
+      );
       try {
         final tempRoot = await getTemporaryDirectory();
         tempChunkDir = Directory(p.join(tempRoot.path, 'herznote_chunks_${DateTime.now().millisecondsSinceEpoch}'));
@@ -250,6 +257,7 @@ class GeminiService {
             'path': workingAudioPath,
             'segmentSeconds': _chunkSegmentSeconds,
             'outputDir': tempChunkDir.path,
+            'forceRemux': needsRemuxM4a,
           },
         );
         if (result != null && result.isNotEmpty) {

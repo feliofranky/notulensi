@@ -246,13 +246,14 @@ class MainActivity : FlutterActivity() {
                     val path = call.argument<String>("path")
                     val segmentSeconds = call.argument<Int>("segmentSeconds") ?: 2700
                     val outputDir = call.argument<String>("outputDir")
+                    val forceRemux = call.argument<Boolean>("forceRemux") ?: false
                     if (path.isNullOrEmpty() || !File(path).exists()) {
                         result.error("INVALID_ARGS", "Berkas audio tidak ditemukan", null)
                         return@setMethodCallHandler
                     }
                     Thread {
                         try {
-                            val chunks = splitAudioFile(path, segmentSeconds.coerceAtLeast(60), outputDir)
+                            val chunks = splitAudioFile(path, segmentSeconds.coerceAtLeast(60), outputDir, forceRemux)
                             runOnUiThread { result.success(chunks) }
                         } catch (e: Exception) {
                             runOnUiThread { result.success(listOf(path)) }
@@ -586,13 +587,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun splitAudioFile(path: String, segmentSeconds: Int, outputDirPath: String?): List<String> {
+    private fun splitAudioFile(path: String, segmentSeconds: Int, outputDirPath: String?, forceRemux: Boolean = false): List<String> {
         val sourceFile = File(path)
         if (!sourceFile.exists()) return listOf(path)
 
         val durationSec = extractAudioDurationSeconds(path)
         val fileSize = sourceFile.length()
-        if (durationSec in 1..segmentSeconds && fileSize < 90L * 1024L * 1024L) {
+        if (!forceRemux && durationSec in 1..segmentSeconds && fileSize < 90L * 1024L * 1024L) {
             return listOf(path)
         }
 
@@ -610,7 +611,7 @@ class MainActivity : FlutterActivity() {
         }
 
         if (lower.endsWith(".m4a") || lower.endsWith(".mp4") || lower.endsWith(".aac")) {
-            val muxed = splitWithMediaMuxer(sourceFile, segmentSeconds, outDir)
+            val muxed = splitWithMediaMuxer(sourceFile, segmentSeconds, outDir, forceRemux)
             if (muxed.isNotEmpty()) return muxed
         }
 
@@ -620,7 +621,7 @@ class MainActivity : FlutterActivity() {
         }
 
         // Coba MediaMuxer sebagai fallback umum untuk kontainer lain yang didukung
-        val genericMuxed = splitWithMediaMuxer(sourceFile, segmentSeconds, outDir)
+        val genericMuxed = splitWithMediaMuxer(sourceFile, segmentSeconds, outDir, forceRemux)
         if (genericMuxed.isNotEmpty()) return genericMuxed
 
         return listOf(path)
@@ -1360,7 +1361,7 @@ class MainActivity : FlutterActivity() {
         return bb.array()
     }
 
-    private fun splitWithMediaMuxer(sourceFile: File, segmentSeconds: Int, outDir: File): List<String> {
+    private fun splitWithMediaMuxer(sourceFile: File, segmentSeconds: Int, outDir: File, forceRemux: Boolean = false): List<String> {
         val chunks = mutableListOf<String>()
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
@@ -1385,7 +1386,7 @@ class MainActivity : FlutterActivity() {
                 extractAudioDurationSeconds(sourceFile.absolutePath) * 1_000_000L
             }
             val segmentUs = segmentSeconds.toLong() * 1_000_000L
-            if (totalDurationUs in 1L..segmentUs) return listOf(sourceFile.absolutePath)
+            if (!forceRemux && totalDurationUs in 1L..segmentUs) return listOf(sourceFile.absolutePath)
 
             extractor.selectTrack(audioTrackIndex)
             val maxInputSize = if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
@@ -1404,14 +1405,25 @@ class MainActivity : FlutterActivity() {
             activeMuxer.start()
             var chunkStartUs = 0L
             var hasSamplesInChunk = false
+            var sampleIndex = 0
 
             while (true) {
                 buffer.clear()
                 val sampleSize = extractor.readSampleData(buffer, 0)
                 if (sampleSize < 0) break
 
+                val currentIdx = sampleIndex++
+                // Xiaomi MPEG4Writer menaruh CSD-0 (2 byte 0x14 0x08) sebagai sample ke-0 di mdat;
+                // lewati agar kontainer M4A hasil remux bersih tanpa sample korup.
+                if (currentIdx == 0 && sampleSize <= 4) {
+                    extractor.advance()
+                    continue
+                }
+
                 val sampleTime = extractor.sampleTime
-                if (hasSamplesInChunk && sampleTime - chunkStartUs >= segmentUs) {
+                if (!hasSamplesInChunk) {
+                    chunkStartUs = sampleTime
+                } else if (sampleTime - chunkStartUs >= segmentUs) {
                     activeMuxer.stop()
                     activeMuxer.release()
                     chunks.add(currentFile.absolutePath)

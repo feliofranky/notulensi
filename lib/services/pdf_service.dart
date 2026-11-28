@@ -24,15 +24,39 @@ class PdfService {
 
     final dateStr = DateFormat('EEEE, dd MMMM yyyy - HH:mm', 'id').format(note.date);
 
-    // Pecah teks alur pembahasan menjadi paragraf agar mengalir rapi antar halaman
+    // Pecah teks alur pembahasan menjadi paragraf agar mengalir rapi antar halaman.
+    // Jika AI mengirim 1 blok teks super panjang tanpa newline, pecah otomatis per bagian bernomor / 3-4 kalimat.
     final rawTranscript = note.transcript.trim();
-    final transcriptParagraphs = rawTranscript.isEmpty
-        ? <String>[]
-        : rawTranscript
-            .split(RegExp(r'\n+'))
-            .map((line) => line.trim())
-            .where((line) => line.isNotEmpty)
-            .toList();
+    final List<String> transcriptParagraphs = [];
+    if (rawTranscript.isNotEmpty) {
+      final rawLines = rawTranscript
+          .split(RegExp(r'\n+'))
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      for (final line in rawLines) {
+        if (line.length <= 650) {
+          transcriptParagraphs.add(line);
+        } else {
+          final sentences = line.split(RegExp(r'(?<=[.!?])\s+'));
+          final buf = StringBuffer();
+          int count = 0;
+          for (final s in sentences) {
+            if (buf.isNotEmpty) buf.write(' ');
+            buf.write(s);
+            count++;
+            if (count >= 4 || buf.length >= 520) {
+              transcriptParagraphs.add(buf.toString().trim());
+              buf.clear();
+              count = 0;
+            }
+          }
+          if (buf.isNotEmpty) {
+            transcriptParagraphs.add(buf.toString().trim());
+          }
+        }
+      }
+    }
 
     pw.Widget buildTranscriptParagraph(String text) {
       // Cek jika paragraf diawali pola sub-bab bernomor seperti "1. Pembukaan:"
@@ -74,6 +98,7 @@ class PdfService {
         margin: const pw.EdgeInsets.fromLTRB(40, 36, 40, 36),
         header: (pw.Context context) {
           return pw.Container(
+            margin: const pw.EdgeInsets.only(bottom: 16),
             padding: const pw.EdgeInsets.only(bottom: 10),
             decoration: const pw.BoxDecoration(
               border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.8)),
@@ -121,8 +146,6 @@ class PdfService {
         },
         build: (pw.Context context) {
           final widgets = <pw.Widget>[
-            pw.SizedBox(height: 14),
-
             // JUDUL RAPAT
             pw.Text(
               note.title,

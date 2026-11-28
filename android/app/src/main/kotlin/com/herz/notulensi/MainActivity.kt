@@ -932,6 +932,7 @@ class MainActivity : FlutterActivity() {
         var encoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var muxerStarted = false
+        var stage2Extractor: MediaExtractor? = null
 
         try {
             extractor.setDataSource(srcFile.absolutePath)
@@ -1050,12 +1051,39 @@ class MainActivity : FlutterActivity() {
                 return null // Suara sudah cukup lantang, tidak perlu re-encode
             }
 
-            // Tahap 2: Suara terdeteksi pelan -> Decode ulang penuh, terapkan Soft AGC + Limiter, encode ke M4A
+            // Tahap 2: Suara terdeteksi pelan -> Tutup decoder probe, lalu buka instance segar agar bebas bug flush OEM
+            try { activeDecoder.stop() } catch (_: Exception) {}
+            try { activeDecoder.release() } catch (_: Exception) {}
+            decoder = null
+            try { extractor.release() } catch (_: Exception) {}
+
             outFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
             if (outFile.exists()) outFile.delete()
 
-            extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            activeDecoder.flush()
+            val freshExtractor = MediaExtractor()
+            stage2Extractor = freshExtractor
+            freshExtractor.setDataSource(srcFile.absolutePath)
+            var freshTrack = -1
+            var freshInFormat: MediaFormat? = null
+            for (i in 0 until freshExtractor.trackCount) {
+                val fmt = freshExtractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    freshTrack = i
+                    freshInFormat = fmt
+                    break
+                }
+            }
+            if (freshTrack < 0 || freshInFormat == null) {
+                try { freshExtractor.release() } catch (_: Exception) {}
+                return null
+            }
+            freshExtractor.selectTrack(freshTrack)
+
+            val freshDecoder = MediaCodec.createDecoderByType(inMime)
+            decoder = freshDecoder
+            freshDecoder.configure(freshInFormat, null, null, 0)
+            freshDecoder.start()
 
             val targetRate = decodedSampleRate.coerceIn(8000, 48000)
             val targetBitRate = if (targetRate >= 44100) 48000 else 32000
@@ -1137,31 +1165,31 @@ class MainActivity : FlutterActivity() {
 
             while (!encOutputDone) {
                 if (!decInputDone) {
-                    val dIn = activeDecoder.dequeueInputBuffer(5_000)
+                    val dIn = freshDecoder.dequeueInputBuffer(5_000)
                     if (dIn >= 0) {
-                        val dBuf = activeDecoder.getInputBuffer(dIn)
+                        val dBuf = freshDecoder.getInputBuffer(dIn)
                         if (dBuf != null) {
-                            val size = extractor.readSampleData(dBuf, 0)
+                            val size = freshExtractor.readSampleData(dBuf, 0)
                             if (size < 0) {
-                                activeDecoder.queueInputBuffer(dIn, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                freshDecoder.queueInputBuffer(dIn, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 decInputDone = true
                             } else {
-                                activeDecoder.queueInputBuffer(dIn, 0, size, extractor.sampleTime, 0)
-                                extractor.advance()
+                                freshDecoder.queueInputBuffer(dIn, 0, size, freshExtractor.sampleTime, 0)
+                                freshExtractor.advance()
                             }
                         }
                     }
                 }
 
                 if (!decOutputDone) {
-                    val dOut = activeDecoder.dequeueOutputBuffer(decInfo, 5_000)
+                    val dOut = freshDecoder.dequeueOutputBuffer(decInfo, 5_000)
                     if (dOut == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        val outFmt = activeDecoder.outputFormat
+                        val outFmt = freshDecoder.outputFormat
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             decodedChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                         }
                     } else if (dOut >= 0) {
-                        val dBuf = activeDecoder.getOutputBuffer(dOut)
+                        val dBuf = freshDecoder.getOutputBuffer(dOut)
                         if (dBuf != null && decInfo.size > 0) {
                             dBuf.position(decInfo.offset)
                             dBuf.limit(decInfo.offset + decInfo.size)
@@ -1187,7 +1215,7 @@ class MainActivity : FlutterActivity() {
                             agcLimiter.processMonoPcm16(monoBytes, monoBytes.size)
                             feedEncoder(monoBytes)
                         }
-                        activeDecoder.releaseOutputBuffer(dOut, false)
+                        freshDecoder.releaseOutputBuffer(dOut, false)
                         if ((decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                             decOutputDone = true
                         }
@@ -1203,6 +1231,8 @@ class MainActivity : FlutterActivity() {
                 drainEncoder(if (encInputDone) 10_000 else 0)
             }
 
+            try { freshExtractor.release() } catch (_: Exception) {}
+
             if (muxerStarted) {
                 muxer?.stop()
                 muxerStarted = false
@@ -1216,7 +1246,7 @@ class MainActivity : FlutterActivity() {
             decoder?.release()
             decoder = null
 
-            if (!outFile.exists() || outFile.length() <= 1024L) {
+            if (!outFile.exists() || outFile.length() <= 1024L || !isValidAudioContainer(outFile.absolutePath)) {
                 outFile.delete()
                 return null
             }
@@ -1239,7 +1269,31 @@ class MainActivity : FlutterActivity() {
             try { encoder?.release() } catch (_: Exception) {}
             try { decoder?.stop() } catch (_: Exception) {}
             try { decoder?.release() } catch (_: Exception) {}
+            try { stage2Extractor?.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun isValidAudioContainer(filePath: String): Boolean {
+        val checkExtractor = MediaExtractor()
+        return try {
+            checkExtractor.setDataSource(filePath)
+            var foundAudio = false
+            for (i in 0 until checkExtractor.trackCount) {
+                val mime = checkExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    checkExtractor.selectTrack(i)
+                    foundAudio = true
+                    break
+                }
+            }
+            if (!foundAudio) return false
+            val buf = ByteBuffer.allocate(64 * 1024)
+            checkExtractor.readSampleData(buf, 0) > 0
+        } catch (_: Exception) {
+            false
+        } finally {
+            try { checkExtractor.release() } catch (_: Exception) {}
         }
     }
 

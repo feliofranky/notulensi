@@ -37,19 +37,13 @@ class AudioService {
     _currentPath = filePath;
     _startTime = DateTime.now();
 
-    // AAC-LC .m4a (32 kbps @ 16kHz atau 64 kbps @ 44.1kHz): suara jernih, ukuran ~14 MB/jam (8x lebih hemat dari WAV)
+    // AAC-LC .m4a (32 kbps @ 16kHz atau 64 kbps @ 44.1kHz): gunakan MediaRecorder murni (stabil di semua OEM)
     final bitRate = sampleRate >= 44100 ? 64000 : 32000;
     final config = RecordConfig(
       encoder: AudioEncoder.aacLc,
       bitRate: bitRate,
       sampleRate: sampleRate,
       numChannels: 1,
-      autoGain: true,
-      noiseSuppress: true,
-      echoCancel: false,
-      androidConfig: const AndroidRecordConfig(
-        audioSource: AndroidAudioSource.mic,
-      ),
     );
 
     await _recorder.start(config, path: filePath);

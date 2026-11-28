@@ -949,7 +949,7 @@ Tugasmu menganalisis rekaman audio percakapan rapat ini secara akurat:
       "deadline": "Batas waktu tugas (contoh: 'Jumat ini', '25 Nov', atau '-' jika tidak ada)"
     }
   ],
-  "transcript": "Alur pembahasan rapat yang terstruktur rapi secara kronologis, dibagi menjadi bagian-bagian berurutan (misal: 1. Pembukaan & Agenda, 2. Paparan Utama, 3. Diskusi & Pertimbangan, 4. Arahan & Penutup) dengan narasi yang jelas dan mudah dibaca."
+  "transcript": "Alur pembahasan rapat yang terstruktur rapi secara kronologis, WAJIB dipisah menjadi beberapa paragraf berurutan menggunakan baris baru (\\n\\n) per sesi (misal: 1. Pembukaan & Agenda: ...\\n\\n2. Paparan Utama: ...\\n\\n3. Diskusi & Pertimbangan: ...\\n\\n4. Arahan & Penutup: ...) dengan narasi jelas dan mudah dibaca."
 }
 ''';
   }
@@ -1000,7 +1000,7 @@ TUGAS PENGGABUNGAN (REDUCE):
 3. Rangkum 2-6 poin agenda utama keseluruhan rapat.
 4. Susun ringkasan eksekutif 2-4 paragraf yang menyatukan alur dari awal hingga penutup rapat.
 5. Gabungkan dan rapikan daftar keputusan serta action items (hapus duplikat jika sama).
-6. Susun "transcript" menjadi alur pembahasan kronologis yang runtut dari bagian awal hingga akhir (misal per sesi/babak pembahasan).
+6. Susun "transcript" menjadi alur pembahasan kronologis yang runtut dari awal hingga akhir, WAJIB dipisah menjadi beberapa paragraf menggunakan baris baru (\n\n) per sesi/babak pembahasan agar mudah dibaca.
 
 Keluarkan HANYA JSON valid sesuai format:
 {

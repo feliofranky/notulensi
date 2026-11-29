@@ -612,7 +612,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Routing & Auto-Fallback Cerdas Aktif',
+                                'Routing & Auto-Fallback',
                                 style: TextStyle(
                                   color: Color(0xFFF1F5F9),
                                   fontSize: 13.5,
@@ -621,7 +621,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               SizedBox(height: 4),
                               Text(
-                                'HERZnote otomatis memilih engine tercepat dan berpindah jalur cadangan (Gemini 3.5 Flash-Lite, 3.1 Flash-Lite, Gemini 4 Hydrogen, 3.8 Flash, 3.6 Flash) serta memecah audio rapat panjang (2-10 jam) secara otomatis.',
+                                'HERZnote otomatis memilih engine tercepat dan berpindah jalur cadang secara otomatis',
                                 style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.45),
                               ),
                             ],

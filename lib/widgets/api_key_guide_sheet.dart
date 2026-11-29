@@ -169,7 +169,7 @@ class ApiKeyGuideSheet {
                         _buildStepCard(
                           step: '4',
                           title: 'Pilih Buat di Project Baru',
-                          desc: 'Pilih opsi "Create API key in new project" agar jatah kuota tidak tercampur, lalu tunggu sebentar sampai kode kunci muncul.',
+                          desc: 'Pilih opsi "Create API key in new project" agar kuota penggunaan berdiri sendiri dan optimal, lalu tunggu beberapa saat hingga kode kunci muncul.',
                         ),
                         _buildStepCard(
                           step: '5',
@@ -191,10 +191,10 @@ class ApiKeyGuideSheet {
                             color: const Color(0xFF0F291E),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              const Row(
                                 children: [
                                   Icon(Icons.info_outline, size: 16, color: Color(0xFF10B981)),
                                   SizedBox(width: 8),
@@ -208,16 +208,20 @@ class ApiKeyGuideSheet {
                                   ),
                                 ],
                               ),
-                              SizedBox(height: 8),
-                              Text(
-                                '• Gratis: Pembuatan API Key Google tidak memungut biaya dan tidak meminta kartu kredit.\n'
-                                '• Rahasia: Jangan bagikan kode API Key Anda ke orang lain.\n'
-                                '• Cadangan: Jika kuota harian habis, ulangi langkah ini memakai akun Gmail lain sebagai API Key Cadangan.',
-                                style: TextStyle(
-                                  color: Color(0xFFD1FAE5),
-                                  fontSize: 12.5,
-                                  height: 1.5,
-                                ),
+                              const SizedBox(height: 10),
+                              _buildNoteRow(
+                                'Gratis',
+                                'Pembuatan API Key Google tidak memungut biaya dan tidak meminta kartu kredit.',
+                              ),
+                              const SizedBox(height: 8),
+                              _buildNoteRow(
+                                'Rahasia',
+                                'Jangan bagikan kode API Key Anda kepada pihak lain.',
+                              ),
+                              const SizedBox(height: 8),
+                              _buildNoteRow(
+                                'Cadangan',
+                                'Jika kuota harian habis, ulangi langkah ini memakai akun Gmail lain sebagai API Key Cadangan.',
                               ),
                             ],
                           ),
@@ -249,6 +253,40 @@ class ApiKeyGuideSheet {
           },
         );
       },
+    );
+  }
+
+  static Widget _buildNoteRow(String label, String text) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Icon(Icons.circle, size: 5, color: Color(0xFF34D399)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: RichText(
+            text: TextSpan(
+              style: const TextStyle(
+                color: Color(0xFFD1FAE5),
+                fontSize: 12.5,
+                height: 1.45,
+              ),
+              children: [
+                TextSpan(
+                  text: '$label: ',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFA7F3D0),
+                  ),
+                ),
+                TextSpan(text: text),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

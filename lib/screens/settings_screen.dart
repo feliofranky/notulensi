@@ -255,37 +255,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // MULTI-API KEY SECTION
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.only(left: 4, bottom: 8),
-                        child: Text(
-                          'GOOGLE GEMINI API KEY',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.2,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ),
-                      if (_apiKeyEntries.length > 1)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8, right: 4),
-                          child: InkWell(
-                            onTap: _isTestingAll ? null : _testAllEntries,
-                            child: Text(
-                              _isTestingAll ? 'Menguji...' : 'Uji Semua',
-                              style: const TextStyle(
-                                color: Color(0xFF10B981),
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.bold,
-                              ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Flexible(
+                          child: Text(
+                            'GOOGLE GEMINI API KEY',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.2,
+                              color: Color(0xFF94A3B8),
                             ),
                           ),
                         ),
-                    ],
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_apiKeyEntries.length > 1) ...[
+                              InkWell(
+                                onTap: _isTestingAll ? null : _testAllEntries,
+                                borderRadius: BorderRadius.circular(6),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                                  child: Text(
+                                    _isTestingAll ? 'Menguji...' : 'Uji Semua',
+                                    style: const TextStyle(
+                                      color: Color(0xFF10B981),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            InkWell(
+                              onTap: () => ApiKeyGuideSheet.show(context),
+                              borderRadius: BorderRadius.circular(6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0F291E),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.help_outline_rounded, size: 13, color: Color(0xFF10B981)),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Panduan',
+                                      style: TextStyle(
+                                        color: Color(0xFF6EE7B7),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -297,35 +334,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Tambahkan satu atau beberapa API Key dari akun Gmail berbeda. Jika kuota satu akun habis, sistem otomatis beralih ke akun berikutnya.',
+                          'Kelola satu atau beberapa API Key dari akun Google berbeda. Sistem akan beralih otomatis ke key cadangan apabila batas kuota tercapai.',
                           style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
-                        ),
-                        const SizedBox(height: 10),
-                        InkWell(
-                          onTap: () => ApiKeyGuideSheet.show(context),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F291E),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.help_outline_rounded, size: 15, color: Color(0xFF10B981)),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Panduan Cara Buat API Key',
-                                  style: TextStyle(
-                                    color: Color(0xFF6EE7B7),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                         ),
                         const SizedBox(height: 14),
 

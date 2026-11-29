@@ -151,6 +151,22 @@ class MainActivity : FlutterActivity() {
                         result.error("OPEN_ERROR", e.message ?: "Tidak ada aplikasi pembuka Word (.docx)", null)
                     }
                 }
+                "openExternalUrl" -> {
+                    val urlStr = call.argument<String>("url")
+                    if (urlStr.isNullOrEmpty() || (!urlStr.startsWith("https://") && !urlStr.startsWith("http://"))) {
+                        result.error("INVALID_URL", "Alamat web tidak valid", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(urlStr)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("OPEN_ERROR", e.message ?: "Tidak ada browser untuk membuka tautan", null)
+                    }
+                }
                 "saveBackupToDownloads" -> {
                     val filePath = call.argument<String>("filePath")
                     val fileName = call.argument<String>("fileName") ?: "HERZnote_Backup.json"

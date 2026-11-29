@@ -7,6 +7,7 @@ import '../models/meeting_note.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
 import '../services/storage_service.dart';
+import '../widgets/api_key_guide_sheet.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
 
@@ -267,6 +268,10 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
           style: TextStyle(color: Color(0xFF94A3B8)),
         ),
         actions: [
+          TextButton(
+            onPressed: () => ApiKeyGuideSheet.show(ctx),
+            child: const Text('Lihat Panduan', style: TextStyle(color: Color(0xFF94A3B8))),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF10B981),

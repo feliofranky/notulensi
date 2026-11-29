@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../services/backup_service.dart';
 import '../services/gemini_service.dart';
 import '../services/storage_service.dart';
+import '../widgets/api_key_guide_sheet.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -298,6 +299,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         const Text(
                           'Tambahkan satu atau beberapa API Key dari akun Gmail berbeda. Jika kuota satu akun habis, sistem otomatis beralih ke akun berikutnya.',
                           style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+                        ),
+                        const SizedBox(height: 10),
+                        InkWell(
+                          onTap: () => ApiKeyGuideSheet.show(context),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0F291E),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.help_outline_rounded, size: 15, color: Color(0xFF10B981)),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Panduan Cara Buat API Key',
+                                  style: TextStyle(
+                                    color: Color(0xFF6EE7B7),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 14),
 

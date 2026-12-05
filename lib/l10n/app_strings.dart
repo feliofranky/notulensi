@@ -534,7 +534,7 @@ class AppStringsData {
       isEn ? 'Copying audio file to Downloads...' : 'Menyalin berkas audio ke folder Download...';
   String audioSavedMsg(String fileName) =>
       isEn ? 'Audio saved to Downloads: $fileName' : 'Audio disimpan ke Download: $fileName';
-  String audioSaveFailed(String err) => isEn ? 'Failed to save audio: $err' : 'Gagal menyimpan audio: $err';
+  String audioExportSaveFailed(String err) => isEn ? 'Failed to save audio: $err' : 'Gagal menyimpan audio: $err';
   String get audioSaveDesc => isEn
       ? 'Recommended for large recordings so you can transfer easily'
       : 'Direkomendasikan untuk file rekaman besar agar mudah dipindahkan';

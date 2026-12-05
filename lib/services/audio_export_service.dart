@@ -148,7 +148,7 @@ class AudioExportService {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: const Color(0xFFEF4444),
-                          content: Text(tr.audioSaveFailed(e.toString())),
+                          content: Text(tr.audioExportSaveFailed(e.toString())),
                         ),
                       );
                     }

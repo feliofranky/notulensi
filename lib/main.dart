@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'l10n/app_strings.dart';
 import 'screens/home_screen.dart';
 
 void main() async {
@@ -16,10 +17,13 @@ void main() async {
     ),
   );
 
-  // Initialize Indonesian locale formatting for dates
+  // Initialize Indonesian & English locale formatting for dates
   try {
     await initializeDateFormatting('id', null);
+    await initializeDateFormatting('en', null);
   } catch (_) {}
+
+  await AppStrings.init();
 
   runApp(const HerzNoteApp());
 }
@@ -29,9 +33,13 @@ class HerzNoteApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'HerzNote',
-      debugShowCheckedModeBanner: false,
+    return ValueListenableBuilder<String>(
+      valueListenable: AppStrings.uiLocaleNotifier,
+      builder: (context, localeCode, _) {
+        return MaterialApp(
+          title: 'HerzNote',
+          locale: Locale(localeCode),
+          debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
@@ -59,7 +67,9 @@ class HerzNoteApp extends StatelessWidget {
         ),
         dividerColor: const Color(0xFF262A34),
       ),
-      home: const HomeScreen(),
+          home: const HomeScreen(),
+        );
+      },
     );
   }
 }

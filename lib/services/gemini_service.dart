@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
+import 'storage_service.dart';
 
 class _GeminiApiException implements Exception {
   final int statusCode;
@@ -135,12 +137,13 @@ class GeminiService {
 
   /// Uji keabsahan API Key dengan endpoint ringan /models (0 token)
   static Future<bool> testApiKey(String apiKey) async {
+    final tr = AppStrings.current;
     final cleanKey = apiKey.replaceAll(RegExp(r'\s+'), '').trim();
     if (cleanKey.isEmpty) {
-      throw Exception('API Key kosong.');
+      throw Exception(tr.aiErrEmptyKey);
     }
     if (cleanKey.contains('•')) {
-      throw Exception('API Key rusak. Klik Ganti Key & tempel ulang.');
+      throw Exception(tr.aiErrCorruptKey);
     }
 
     final url = Uri.parse('$_baseUrl?key=$cleanKey');
@@ -148,22 +151,22 @@ class GeminiService {
     try {
       response = await http.get(url).timeout(
         const Duration(seconds: 15),
-        onTimeout: () => throw Exception('Koneksi timeout. Cek internet.'),
+        onTimeout: () => throw Exception(tr.aiErrTimeout),
       );
     } on SocketException {
-      throw Exception('Tidak ada koneksi internet.');
+      throw Exception(tr.aiErrNoInternet);
     }
 
     if (response.statusCode == 200) {
       return true;
     } else if (response.statusCode == 400 || response.statusCode == 401) {
-      throw Exception('API Key tidak valid.');
+      throw Exception(tr.aiErrInvalidKey);
     } else if (response.statusCode == 403) {
-      throw Exception('Akses API Key ditolak (403).');
+      throw Exception(tr.aiErrForbidden);
     } else if (response.statusCode == 429 || response.statusCode == 503) {
-      throw Exception('Server Gemini sedang sibuk (${response.statusCode}).');
+      throw Exception(tr.aiErrServerBusy(response.statusCode));
     } else {
-      String errorMsg = 'Error ${response.statusCode}';
+      String errorMsg = tr.aiHttpError(response.statusCode);
       try {
         final errJson = jsonDecode(response.body);
         if (errJson['error']?['message'] != null) {
@@ -183,21 +186,24 @@ class GeminiService {
     String? existingId,
     DateTime? existingDate,
   }) async {
+    final tr = AppStrings.current;
+    final aiLanguage = await StorageService.getAiLanguage();
+
     final cleanKeys = apiKeys
         .map((k) => k.replaceAll(RegExp(r'\s+'), '').trim())
         .where((k) => k.isNotEmpty && !k.contains('•'))
         .toList();
 
     if (cleanKeys.isEmpty) {
-      throw Exception('API Key belum diisi. Silakan atur di menu Pengaturan.');
+      throw Exception(tr.aiNoKeyConfigured);
     }
 
     final file = File(audioPath);
     if (!await file.exists()) {
-      throw Exception('File rekaman audio tidak ditemukan.');
+      throw Exception(tr.aiAudioMissing);
     }
 
-    onProgress?.call('Memeriksa berkas audio...');
+    onProgress?.call(tr.aiProgChecking);
     int effectiveDuration = durationSeconds;
     if (effectiveDuration <= 0) {
       effectiveDuration = await _probeAudioDurationSeconds(audioPath);
@@ -209,7 +215,7 @@ class GeminiService {
     String workingAudioPath = audioPath;
     String? createdCompressedM4a;
     if (audioPath.toLowerCase().endsWith('.wav') && originalSize > _wavCompressThresholdBytes) {
-      onProgress?.call('Mengompresi audio WAV ke M4A agar unggah lebih cepat...');
+      onProgress?.call(tr.aiProgCompressing);
       try {
         final compressedOutPath = p.join(
           p.dirname(audioPath),
@@ -240,11 +246,7 @@ class GeminiService {
     Directory? tempChunkDir;
 
     if (needsSplit || needsRemuxM4a) {
-      onProgress?.call(
-        needsSplit
-            ? 'Menyiapkan segmen audio untuk rapat berdurasi panjang...'
-            : 'Menyiapkan kontainer audio...',
-      );
+      onProgress?.call(needsSplit ? tr.aiProgSplitting : tr.aiProgContainer);
       try {
         final tempRoot = await getTemporaryDirectory();
         tempChunkDir = Directory(p.join(tempRoot.path, 'herznote_chunks_${DateTime.now().millisecondsSinceEpoch}'));
@@ -276,10 +278,10 @@ class GeminiService {
         final rawText = await _executeWithFallback(
           apiKeys: cleanKeys,
           audioFilePath: chunkPaths.first,
-          prompt: _buildFullMeetingPrompt(),
+          prompt: _buildFullMeetingPrompt(aiLanguage),
           onProgress: onProgress,
         );
-        onProgress?.call('Menyusun notulensi, keputusan, & action items...');
+        onProgress?.call(tr.aiProgFormatting);
         return _parseResult(
           rawText: rawText,
           audioPath: workingAudioPath,
@@ -305,8 +307,8 @@ class GeminiService {
         final rawPart = await _executeWithFallback(
           apiKeys: rotatedKeys,
           audioFilePath: chunkPaths[idx],
-          prompt: _buildChunkPrompt(partNum, totalParts, windowLabel),
-          progressPrefix: 'Bagian $partNum/$totalParts: ',
+          prompt: _buildChunkPrompt(partNum, totalParts, windowLabel, aiLanguage),
+          progressPrefix: tr.aiPartPrefix(partNum, totalParts),
           onProgress: onProgress,
         );
 
@@ -332,20 +334,20 @@ class GeminiService {
 
         // Jeda singkat antar segmen jika hanya ada 1 API Key agar TPM/RPM tidak padat
         if (idx < totalParts - 1 && cleanKeys.length == 1) {
-          onProgress?.call('Menyiapkan bagian ${partNum + 1}/$totalParts...');
+          onProgress?.call(tr.aiPreparingNextPart(partNum + 1, totalParts));
           await Future.delayed(const Duration(seconds: 3));
         }
       }
 
       if (partResults.isEmpty) {
-        throw Exception('Tidak ada percakapan yang terdeteksi dalam rekaman audio ini.');
+        throw Exception(tr.aiNoSpeechDetected);
       }
 
-      onProgress?.call('Menggabungkan $totalParts bagian menjadi notulensi utuh...');
+      onProgress?.call(tr.aiMergingParts(totalParts));
       final mergedRaw = await _executeWithFallback(
         apiKeys: cleanKeys,
         audioFilePath: null, // Tahap Reduce hanya teks ringan
-        prompt: _buildReducePrompt(partResults, effectiveDuration),
+        prompt: _buildReducePrompt(partResults, effectiveDuration, aiLanguage),
         onProgress: onProgress,
       );
 
@@ -407,6 +409,7 @@ class GeminiService {
     String progressPrefix = '',
     void Function(String status)? onProgress,
   }) async {
+    final tr = AppStrings.current;
     String? inlineBase64;
     String? mimeType;
     int fileLength = 0;
@@ -419,7 +422,7 @@ class GeminiService {
       if (fileLength > _inlineThresholdBytes) {
         useFilesApi = true;
       } else {
-        onProgress?.call('${progressPrefix}Menyiapkan berkas audio...');
+        onProgress?.call(tr.aiProgPreparingUpload(progressPrefix));
         final bytes = await f.readAsBytes();
         inlineBase64 = base64Encode(bytes);
       }
@@ -432,7 +435,7 @@ class GeminiService {
     bool sawInvalidKeyError = false;
     int invalidKeyCount = 0;
     String? retryDelayHint;
-    String lastSafeError = 'Gagal memproses audio. Silakan coba lagi.';
+    String lastSafeError = tr.aiGenericProcessFail;
 
     // Jaring pengaman: jika SEMUA kombinasi (key + model) sedang cooldown, reset cache agar tetap bisa probe ulang
     final hasAnyReadyRoute = apiKeys.any(
@@ -501,10 +504,10 @@ class GeminiService {
         for (int modelIdx = 0; modelIdx < activeModelsForKey.length; modelIdx++) {
           final currentModel = activeModelsForKey[modelIdx];
           if (isFirstAttempt) {
-            onProgress?.call('${progressPrefix}Menganalisis percakapan...');
+            onProgress?.call(tr.aiProgAnalyzing(progressPrefix));
             isFirstAttempt = false;
           } else {
-            onProgress?.call('${progressPrefix}Mengalihkan ke jalur cadangan (${keyIdx + 1}.${modelIdx + 1})...');
+            onProgress?.call(tr.aiProgFallback(progressPrefix, keyIdx + 1, modelIdx + 1));
             await Future.delayed(const Duration(milliseconds: 300));
           }
 
@@ -559,7 +562,7 @@ class GeminiService {
         }
 
         if (keyFailedAllModels && keyIdx < apiKeys.length - 1) {
-          onProgress?.call('${progressPrefix}Kuota akun #${keyIdx + 1} penuh, beralih ke akun #${keyIdx + 2}...');
+          onProgress?.call(tr.aiProgNextKey(progressPrefix, keyIdx + 1, keyIdx + 2));
         }
       }
 
@@ -567,7 +570,7 @@ class GeminiService {
         throw Exception(_buildQuotaExhaustedMessage(retryDelayHint, apiKeys.length));
       }
       if (sawInvalidKeyError && invalidKeyCount >= apiKeys.length) {
-        throw Exception('Semua API Key yang tersimpan tidak valid atau ditolak server. Periksa kembali di menu Pengaturan.');
+        throw Exception(tr.aiAllKeysInvalid);
       }
       throw Exception(lastSafeError);
     } finally {
@@ -586,11 +589,12 @@ class GeminiService {
     required String progressPrefix,
     void Function(String status)? onProgress,
   }) async {
+    final tr = AppStrings.current;
     final file = File(filePath);
     final totalBytes = await file.length();
     final displayName = p.basename(filePath);
 
-    onProgress?.call('${progressPrefix}Mengunggah audio (0%)...');
+    onProgress?.call(tr.aiUploadingPct(progressPrefix, 0));
 
     // 1. Mulai sesi Resumable Upload
     final startRes = await http
@@ -627,7 +631,7 @@ class GeminiService {
       }
     });
     if (uploadUrl == null || uploadUrl!.isEmpty) {
-      throw Exception('Gagal memulai sesi unggah audio ke server AI.');
+      throw Exception(tr.aiStartUploadFailed);
     }
 
     // Pastikan ukuran chunk selalu kelipatan utuh dari chunkGranularity (minimal ~8 MB)
@@ -668,20 +672,20 @@ class GeminiService {
 
         offset += currentLen;
         final pct = ((offset * 100) / totalBytes).clamp(0, 100).round();
-        onProgress?.call('${progressPrefix}Mengunggah audio ($pct%)...');
+        onProgress?.call(tr.aiUploadingPct(progressPrefix, pct));
       }
     } finally {
       await raf.close();
     }
 
     if (finalUploadRes == null) {
-      throw Exception('Gagal mengunggah berkas audio.');
+      throw Exception(tr.aiUploadFailed);
     }
 
     final uploadJson = jsonDecode(finalUploadRes.body);
     final fileMap = uploadJson['file'] as Map<String, dynamic>?;
     if (fileMap == null) {
-      throw Exception('Respons unggah audio tidak valid.');
+      throw Exception(tr.aiUploadInvalidResp);
     }
 
     String fileName = (fileMap['name'] ?? '').toString();
@@ -691,7 +695,7 @@ class GeminiService {
     // 3. Tunggu jika server masih memproses indeks audio
     int pollAttempts = 0;
     while (state == 'PROCESSING' && pollAttempts < 30) {
-      onProgress?.call('${progressPrefix}Menyiapkan audio di server AI...');
+      onProgress?.call(tr.aiServerIndexing(progressPrefix));
       await Future.delayed(const Duration(seconds: 2));
       final statusRes = await http
           .get(Uri.parse('$_filesApiUrl/$fileName?key=$apiKey'))
@@ -706,7 +710,7 @@ class GeminiService {
     }
 
     if (state == 'FAILED') {
-      throw Exception('Server AI gagal memproses berkas audio ini.');
+      throw Exception(tr.aiServerFailedAudio);
     }
 
     return _UploadedFileInfo(name: fileName, uri: fileUri, mimeType: mimeType);
@@ -771,7 +775,7 @@ class GeminiService {
           onTimeout: () => throw _GeminiApiException(
             statusCode: 504,
             apiStatus: 'DEADLINE_EXCEEDED',
-            message: 'Permintaan melebihi batas waktu (300 detik).',
+            message: AppStrings.current.aiRequestTimeout,
           ),
         );
 
@@ -782,14 +786,14 @@ class GeminiService {
     final responseData = jsonDecode(response.body);
     final candidates = responseData['candidates'] as List<dynamic>?;
     if (candidates == null || candidates.isEmpty) {
-      throw Exception('Sistem tidak menerima hasil analisis untuk audio ini.');
+      throw Exception(AppStrings.current.aiNoResult);
     }
 
     return candidates[0]['content']?['parts']?[0]?['text'] as String? ?? '';
   }
 
   static _GeminiApiException _parseApiException(http.Response response) {
-    String errorMessage = 'Kode HTTP ${response.statusCode}';
+    String errorMessage = AppStrings.current.aiHttpError(response.statusCode);
     String apiStatus = '';
     try {
       final errJson = jsonDecode(response.body);
@@ -830,24 +834,22 @@ class GeminiService {
     final hh = resetAt.hour.toString().padLeft(2, '0');
     final mm = resetAt.minute.toString().padLeft(2, '0');
 
+    final tr = AppStrings.current;
     if (hours > 0) {
-      return 'sekitar pukul $hh.$mm ($hours jam $mins menit lagi)';
+      return tr.aiRetryInHm(hh, mm, hours, mins);
     } else if (mins > 0) {
-      return 'sekitar $mins menit lagi (pukul $hh.$mm)';
+      return tr.aiRetryInMin(hh, mm, mins);
     }
-    return 'sekitar $secs detik lagi';
+    return tr.aiRetryInSec(secs);
   }
 
   static String _buildQuotaExhaustedMessage(String? retryHint, int keyCount) {
-    final resetInfo = retryHint ?? _estimateDailyResetWib();
-    final keyAdvice = keyCount <= 1
-        ? ' Anda dapat menyimpan rekaman ke Draft atau menambahkan API Key cadangan dari akun Gmail lain di Pengaturan.'
-        : ' Anda dapat menyimpan rekaman ke Draft untuk diproses kembali nanti.';
-    return 'Mohon maaf, seluruh kuota pemrosesan AI untuk hari ini telah tercapai pada semua API Key dan model cadangan. Kuota harian akan direset otomatis $resetInfo.$keyAdvice';
+    final resetInfo = retryHint ?? _estimateDailyResetLocal();
+    return AppStrings.current.aiQuotaExhausted(resetInfo, keyCount);
   }
 
-  static String _estimateDailyResetWib() {
-    // Reset harian Google AI Studio: 00:00 PST (UTC-8) = 15:00 WIB (UTC+7)
+  static String _estimateDailyResetLocal() {
+    // Reset harian Google AI Studio: 00:00 PST (UTC-8 = 08:00 UTC)
     final nowUtc = DateTime.now().toUtc();
     var nextResetUtc = DateTime.utc(nowUtc.year, nowUtc.month, nowUtc.day, 8, 0);
     if (!nextResetUtc.isAfter(nowUtc)) {
@@ -857,11 +859,12 @@ class GeminiService {
     final localReset = nextResetUtc.toLocal();
     final hh = localReset.hour.toString().padLeft(2, '0');
     final mm = localReset.minute.toString().padLeft(2, '0');
-    return 'sekitar pukul $hh.$mm (${diff.inHours} jam ${diff.inMinutes % 60} menit lagi)';
+    return AppStrings.current.aiRetryInHm(hh, mm, diff.inHours, diff.inMinutes % 60);
   }
 
   /// Pastikan API Key & URL mentah tidak akan pernah bocor ke layar error
   static String _sanitizeError(String raw) {
+    final tr = AppStrings.current;
     final lower = raw.toLowerCase();
     if (lower.contains('connection abort') ||
         lower.contains('connection closed') ||
@@ -869,10 +872,10 @@ class GeminiService {
         lower.contains('broken pipe') ||
         lower.contains('socketexception') ||
         lower.contains('failed host lookup')) {
-      return 'Koneksi internet terputus saat memproses audio. Pastikan sinyal stabil lalu tekan Coba Lagi.';
+      return tr.aiErrConnectionLost;
     }
     if (lower.contains('high demand') || lower.contains('503') || lower.contains('overloaded')) {
-      return 'Server AI sedang mengalami lonjakan trafik sementara. Silakan coba lagi sebentar lagi.';
+      return tr.aiErrOverloaded;
     }
     if (lower.contains('429') ||
         lower.contains('resource_exhausted') ||
@@ -881,10 +884,10 @@ class GeminiService {
       return _buildQuotaExhaustedMessage(_extractRetryHint(raw), 1);
     }
     if (lower.contains('401') || lower.contains('api key not valid') || lower.contains('api_key_invalid')) {
-      return 'API Key tidak valid. Silakan periksa kembali di menu Pengaturan.';
+      return tr.aiErrKeyCheckSettings;
     }
     var cleaned = raw.replaceAll('Exception: ', '');
-    cleaned = cleaned.replaceAll(RegExp(r'key=[^\s,&\)]+'), 'key=[SENSOR]');
+    cleaned = cleaned.replaceAll(RegExp(r'key=[^\s,&\)]+'), 'key=[REDACTED]');
     cleaned = cleaned.replaceAll(RegExp(r',?\s*uri=https?://[^\s\)]+'), '');
     return cleaned.trim();
   }
@@ -901,8 +904,19 @@ class GeminiService {
     return 'audio/mp4';
   }
 
-  static String _buildFullMeetingPrompt() {
-    return '''
+  static String _languageDirective(String aiLanguage) {
+    if (aiLanguage == AppStrings.aiLangId) {
+      return 'Output language requirement: Write ALL text values in the JSON (title, agenda, summary, decisions, action_items, and transcript) strictly in formal, polished Indonesian (Bahasa Indonesia baku). Translate or formalize casual/regional speech accurately into clear standard Indonesian.';
+    }
+    if (aiLanguage == AppStrings.aiLangEn) {
+      return 'Output language requirement: Write ALL text values in the JSON (title, agenda, summary, decisions, action_items, and transcript) strictly in formal, polished executive English. Accurately translate non-English speech if present while preserving proper nouns and technical terms.';
+    }
+    return 'Output language requirement (Auto-Match): Detect the dominant language spoken in the meeting audio and write ALL text values in the JSON (title, agenda, summary, decisions, action_items, and transcript) in that primary spoken language using a formal, executive tone (for instance: formal English if the meeting is in English; formal Indonesian if the meeting is in Indonesian or mixed Indonesian/regional speech). Preserve technical terms and proper nouns accurately.';
+  }
+
+  static String _buildFullMeetingPrompt(String aiLanguage) {
+    if (aiLanguage == AppStrings.aiLangId) {
+      return '''
 Kamu adalah asisten notulensi rapat eksekutif profesional.
 Tugasmu menganalisis rekaman audio percakapan rapat ini secara akurat:
 
@@ -911,8 +925,8 @@ Tugasmu menganalisis rekaman audio percakapan rapat ini secara akurat:
    - Untuk kondisi tersebut, kembalikan JSON dengan "is_empty_audio": true, serta string kosong untuk title/summary/transcript dan array kosong untuk decisions/action_items.
 
 1. TRANSKRIPSI & BAHASA:
-   - Dengarkan seluruh percakapan. Percakapan mungkin bercampur bahasa Indonesia, bahasa daerah, istilah teknis, dan gaya santai.
-   - Pahami maksud utama pembicara dan rapikan ke dalam bahasa Indonesia formal yang baik tanpa mengubah esensi.
+   - Dengarkan seluruh percakapan. Percakapan mungkin bercampur bahasa Indonesia, bahasa daerah, bahasa Inggris, istilah teknis, dan gaya santai.
+   - Pahami maksud utama pembicara dan rapikan seluruh teks output (title, agenda, summary, decisions, action_items, transcript) ke dalam bahasa Indonesia formal yang baik tanpa mengubah esensi.
 
 2. PENYARINGAN CERDAS:
    - Abaikan candaan, obrolan santai tidak relevan, dan filler words ("anu", "nganu", "apa namanya", "hmmm").
@@ -944,10 +958,55 @@ Tugasmu menganalisis rekaman audio percakapan rapat ini secara akurat:
   "transcript": "Alur pembahasan rapat yang terstruktur rapi secara kronologis, WAJIB dipisah menjadi beberapa paragraf berurutan menggunakan baris baru (\\n\\n) per sesi (misal: 1. Pembukaan & Agenda: ...\\n\\n2. Paparan Utama: ...\\n\\n3. Diskusi & Pertimbangan: ...\\n\\n4. Arahan & Penutup: ...) dengan narasi jelas dan mudah dibaca."
 }
 ''';
+    }
+
+    final langRule = _languageDirective(aiLanguage);
+    return '''
+You are an executive meeting minutes assistant.
+Your task is to analyze this meeting audio recording accurately and produce structured professional minutes.
+
+0. ANTI-HALLUCINATION RULE (STRICT):
+   - If the audio recording is empty, silent, contains only background noise, or has no intelligible human speech, DO NOT invent, guess, or fabricate any content.
+   - In that case, return JSON with "is_empty_audio": true, empty strings for title/summary/transcript, and empty arrays for agenda/decisions/action_items.
+
+1. LANGUAGE & CLARITY:
+   - Listen to the full conversation carefully. Speakers may use casual speech, mixed terms, technical jargon, or non-native phrasing.
+   - $langRule
+
+2. SMART FILTERING:
+   - Omit irrelevant banter, jokes, off-topic chatter, and filler words.
+   - Focus on substance: meeting context, key arguments, finalized decisions, and assigned responsibilities.
+   - DO NOT include any emojis in any output text.
+
+3. STRICT JSON OUTPUT:
+   Return ONLY valid JSON matching this schema:
+{
+  "is_empty_audio": false,
+  "title": "Concise, clear meeting title (no emojis)",
+  "agenda": [
+    "Key agenda topic 1",
+    "Key agenda topic 2"
+  ],
+  "summary": "Executive summary of the meeting in 1-3 cohesive paragraphs covering context, key discussions, and outcomes.",
+  "decisions": [
+    "Agreed decision 1",
+    "Agreed decision 2"
+  ],
+  "action_items": [
+    {
+      "task": "Specific deliverable or task to execute",
+      "pic": "Responsible person or team (or 'Team' if unnamed)",
+      "deadline": "Target date or timeframe (e.g. 'This Friday', 'Nov 25', or '-' if none mentioned)"
+    }
+  ],
+  "transcript": "Chronological discussion flow structured clearly into numbered sections, MUST be separated into multiple paragraphs using double newlines (\\n\\n) per phase (e.g., 1. Opening & Context: ...\\n\\n2. Key Presentations: ...\\n\\n3. Discussion & Review: ...\\n\\n4. Closing & Next Steps: ...) in clean, readable prose."
+}
+''';
   }
 
-  static String _buildChunkPrompt(int partNum, int totalParts, String windowLabel) {
-    return '''
+  static String _buildChunkPrompt(int partNum, int totalParts, String windowLabel, String aiLanguage) {
+    if (aiLanguage == AppStrings.aiLangId) {
+      return '''
 Kamu adalah asisten notulensi rapat eksekutif profesional.
 Audio ini adalah BAGIAN $partNum dari $totalParts (rentang waktu sekitar $windowLabel) dari sebuah rapat berdurasi panjang.
 
@@ -974,12 +1033,45 @@ Audio ini adalah BAGIAN $partNum dari $totalParts (rentang waktu sekitar $window
   "transcript": "Alur pembahasan kronologis pada bagian $partNum ($windowLabel) secara jelas dan terstruktur."
 }
 ''';
+    }
+
+    final langRule = _languageDirective(aiLanguage);
+    return '''
+You are an executive meeting minutes assistant.
+This audio segment is PART $partNum of $totalParts (time window approx. $windowLabel) of a long meeting recording.
+
+0. ANTI-HALLUCINATION RULE (STRICT):
+   - If this audio segment is silent or contains only noise without clear human speech, return JSON with "is_empty_audio": true.
+
+1. SEGMENT ANALYSIS & LANGUAGE:
+   - Capture all discussion topics, agreed decisions, action items (task, owner, deadline), and chronological discussion flow for this segment without emojis.
+   - $langRule
+
+2. STRICT JSON OUTPUT:
+{
+  "is_empty_audio": false,
+  "title": "Main sub-topic of part $partNum",
+  "agenda": ["Topics covered in this segment..."],
+  "summary": "Concise summary of discussions in part $partNum.",
+  "decisions": ["Decisions made in this segment..."],
+  "action_items": [
+    {
+      "task": "Assigned task",
+      "pic": "Owner or 'Team'",
+      "deadline": "Due date or '-'"
+    }
+  ],
+  "transcript": "Chronological discussion flow during part $partNum ($windowLabel) in structured, clear paragraphs."
+}
+''';
   }
 
-  static String _buildReducePrompt(List<Map<String, dynamic>> parts, int durationSeconds) {
+  static String _buildReducePrompt(List<Map<String, dynamic>> parts, int durationSeconds, String aiLanguage) {
     final durMin = (durationSeconds / 60).round();
     final partsJson = jsonEncode(parts);
-    return '''
+
+    if (aiLanguage == AppStrings.aiLangId) {
+      return '''
 Kamu adalah asisten notulensi rapat eksekutif profesional.
 Berikut adalah hasil analisis per bagian dari rekaman rapat berdurasi sekitar $durMin menit (${parts.length} bagian kronologis):
 
@@ -1005,6 +1097,38 @@ Keluarkan HANYA JSON valid sesuai format:
     {"task": "Tugas", "pic": "PIC", "deadline": "Deadline"}
   ],
   "transcript": "Alur pembahasan kronologis lengkap..."
+}
+''';
+    }
+
+    final langRule = _languageDirective(aiLanguage);
+    return '''
+You are an executive meeting minutes assistant.
+Below are the per-segment analysis results for a ~$durMin-minute meeting recording (${parts.length} chronological parts):
+
+MEETING SEGMENTS DATA:
+$partsJson
+
+CONSOLIDATION TASK (REDUCE):
+1. Merge all parts above into ONE cohesive, executive-ready meeting minutes document with zero redundancy and no emojis.
+2. $langRule
+3. Create 1 clear overall title representing the entire meeting.
+4. Summarize 2-6 main agenda items covering the full meeting.
+5. Write a cohesive 2-4 paragraph executive summary connecting the meeting from opening to closing.
+6. Consolidate and deduplicate decisions and action items.
+7. Structure "transcript" chronologically from start to finish, MUST be split into readable paragraphs separated by double newlines (\n\n) per discussion phase.
+
+Return ONLY valid JSON:
+{
+  "is_empty_audio": false,
+  "title": "Main Meeting Title (no emojis)",
+  "agenda": ["Agenda 1", "Agenda 2"],
+  "summary": "Comprehensive executive summary...",
+  "decisions": ["Decision 1", "Decision 2"],
+  "action_items": [
+    {"task": "Task", "pic": "Owner", "deadline": "Deadline"}
+  ],
+  "transcript": "Complete chronological discussion flow..."
 }
 ''';
   }
@@ -1041,6 +1165,7 @@ Keluarkan HANYA JSON valid sesuai format:
     String? existingId,
     DateTime? existingDate,
   }) {
+    final tr = AppStrings.current;
     final noteId = existingId ?? DateTime.now().millisecondsSinceEpoch.toString();
     final now = existingDate ?? DateTime.now();
 
@@ -1052,7 +1177,7 @@ Keluarkan HANYA JSON valid sesuai format:
       final summary = (parsedMap['summary'] ?? '').toString().trim();
 
       if (isEmptyAudio || (title.isEmpty && summary.isEmpty)) {
-        throw Exception('Tidak ada percakapan yang terdeteksi dalam rekaman audio ini.');
+        throw Exception(tr.aiNoSpeechDetected);
       }
 
       final decisions = <String>[];
@@ -1076,13 +1201,13 @@ Keluarkan HANYA JSON valid sesuai format:
           if (item is Map) {
             actionItems.add(ActionItem(
               task: (item['task'] ?? '').toString(),
-              pic: (item['pic'] ?? 'Tim').toString(),
+              pic: (item['pic'] ?? tr.defaultPicTeam).toString(),
               deadline: (item['deadline'] ?? '-').toString(),
             ));
           } else {
             actionItems.add(ActionItem(
               task: item.toString(),
-              pic: 'Tim',
+              pic: tr.defaultPicTeam,
               deadline: '-',
             ));
           }
@@ -1093,7 +1218,7 @@ Keluarkan HANYA JSON valid sesuai format:
 
       return MeetingNote(
         id: noteId,
-        title: title.isEmpty ? 'Notulensi Rapat' : title,
+        title: title.isEmpty ? tr.defaultNoteTitle : title,
         date: now,
         durationSeconds: durationSeconds,
         audioPath: audioPath,
@@ -1109,12 +1234,12 @@ Keluarkan HANYA JSON valid sesuai format:
     // Fallback jika model menjawab dalam format teks biasa
     return MeetingNote(
       id: noteId,
-      title: 'Notulensi Rapat',
+      title: tr.defaultNoteTitle,
       date: now,
       durationSeconds: durationSeconds,
       audioPath: audioPath,
       summary: rawText,
-      decisions: ['Hasil analisis dapat dilihat pada ringkasan di bawah.'],
+      decisions: [tr.aiFallbackDecisionText],
       actionItems: [],
       transcript: rawText,
       rawResponse: rawText,

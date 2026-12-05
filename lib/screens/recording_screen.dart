@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:record/record.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
@@ -26,7 +27,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
   bool _isProcessing = false;
   int _processingSeconds = 0;
   Timer? _processingTimer;
-  String _processingStep = 'Menyimpan berkas audio...';
+  String _processingStep = AppStrings.current.stepSavingAudio;
   String? _errorMessage;
 
   String? _cachedAudioPath;
@@ -134,6 +135,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
   }
 
   Future<void> _stopAndProcess() async {
+    final tr = AppStrings.current;
     final apiKeys = await StorageService.getApiKeys();
     if (apiKeys.isEmpty) {
       _showMissingApiKeyDialog();
@@ -143,7 +145,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
     // Cegah pengiriman rekaman terlalu singkat (< 5 detik) yang rentan kosong
     if (!_hasStopped && _secondsRecorded < 5) {
       setState(() {
-        _errorMessage = 'Durasi rekaman terlalu singkat (minimal 5 detik) untuk menyusun notulensi.';
+        _errorMessage = tr.recordingTooShort;
       });
       return;
     }
@@ -157,7 +159,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
       _isProcessing = true;
       _errorMessage = null;
       _processingSeconds = 0;
-      _processingStep = _hasStopped ? 'Menyiapkan berkas audio...' : 'Menyimpan berkas audio...';
+      _processingStep = _hasStopped ? tr.stepPreparingAudio : tr.stepSavingAudio;
     });
 
     _processingTimer?.cancel();
@@ -177,7 +179,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
       if (!_hasStopped || _cachedAudioPath == null) {
         final audioPath = await _audioService.stop(releaseService: false);
         if (audioPath == null || !File(audioPath).existsSync()) {
-          throw Exception('File rekaman audio tidak dapat disimpan.');
+          throw Exception(tr.audioSaveFailed);
         }
         _cachedAudioPath = audioPath;
         _hasStopped = true;
@@ -187,7 +189,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
 
       if (mounted && myGen == _processGeneration) {
         setState(() {
-          _processingStep = 'Mengirim audio untuk dianalisis...';
+          _processingStep = tr.stepSendingAudio;
         });
       }
 
@@ -256,21 +258,22 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
   }
 
   void _showMissingApiKeyDialog() {
+    final tr = AppStrings.of(context);
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('API Key Diperlukan', style: TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold)),
-        content: const Text(
-          'Anda belum mengisi API Key Gemini. Masukkan API Key agar HerzNote dapat memproses audio rapat Anda.',
-          style: TextStyle(color: Color(0xFF94A3B8)),
+        title: Text(tr.apiKeyRequiredTitle, style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold)),
+        content: Text(
+          tr.apiKeyRequiredDesc,
+          style: const TextStyle(color: Color(0xFF94A3B8)),
         ),
         actions: [
           TextButton(
             onPressed: () => ApiKeyGuideSheet.show(ctx),
-            child: const Text('Lihat Panduan', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.viewGuide, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -285,7 +288,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                 MaterialPageRoute(builder: (_) => const SettingsScreen()),
               );
             },
-            child: const Text('Buka Pengaturan'),
+            child: Text(tr.openSettings),
           ),
         ],
       ),
@@ -293,6 +296,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
   }
 
   Future<void> _saveAsDraft() async {
+    final tr = AppStrings.current;
     _processGeneration++;
     _timer?.cancel();
     _amplitudeSub?.cancel();
@@ -311,7 +315,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
       final now = DateTime.now();
       final draft = MeetingNote(
         id: now.millisecondsSinceEpoch.toString(),
-        title: 'Draft Rekaman Rapat',
+        title: tr.defaultDraftTitle,
         date: now,
         durationSeconds: _secondsRecorded,
         audioPath: audioPath,
@@ -324,10 +328,10 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
       await StorageService.saveNote(draft);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF181B21),
-            content: Text('Rekaman disimpan ke Draft. Anda dapat memprosesnya kapan saja.'),
-            duration: Duration(seconds: 3),
+          SnackBar(
+            backgroundColor: const Color(0xFF181B21),
+            content: Text(tr.savedAsDraftMsg),
+            duration: const Duration(seconds: 3),
           ),
         );
         Navigator.pop(context, true);
@@ -338,6 +342,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
   }
 
   Future<void> _cancelRecording() async {
+    final tr = AppStrings.of(context);
     final canDraft = _hasStopped || _secondsRecorded >= 5;
     final action = await showDialog<String>(
       context: context,
@@ -345,19 +350,17 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          canDraft ? 'Keluar dari Rekaman?' : 'Batalkan Rekaman?',
+          tr.exitRecordingTitle(canDraft),
           style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold),
         ),
         content: Text(
-          canDraft
-              ? 'Anda bisa menyimpan rekaman ini ke Draft untuk diproses nanti saat sinyal stabil, atau membuangnya permanen.'
-              : 'Audio rapat yang telah direkam akan dibuang dan tidak diproses.',
+          tr.exitRecordingDesc(canDraft),
           style: const TextStyle(color: Color(0xFF94A3B8), height: 1.4),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, 'stay'),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           if (canDraft)
             ElevatedButton(
@@ -368,7 +371,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
               onPressed: () => Navigator.pop(ctx, 'draft'),
-              child: const Text('Simpan Draft'),
+              child: Text(tr.saveDraftBtn),
             ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -378,7 +381,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => Navigator.pop(ctx, 'discard'),
-            child: const Text('Buang'),
+            child: Text(tr.discardBtn),
           ),
         ],
       ),
@@ -419,16 +422,17 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     if (_isProcessing) {
-      return _buildProcessingScreen();
+      return _buildProcessingScreen(tr);
     }
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F1115),
       appBar: AppBar(
-        title: const Text(
-          'Perekaman Rapat',
-          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
+        title: Text(
+          tr.recordingScreenTitle,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
         ),
         backgroundColor: const Color(0xFF181B21),
         foregroundColor: const Color(0xFFF1F5F9),
@@ -485,10 +489,10 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                     const SizedBox(width: 10),
                     Text(
                       _hasStopped
-                          ? 'REKAMAN TERSIMPAN'
+                          ? tr.statusRecordingSaved
                           : _isPaused
-                              ? 'REKAMAN DIJEDA'
-                              : 'SEDANG MEREKAM',
+                              ? tr.statusRecordingPaused
+                              : tr.statusRecordingActive,
                       style: TextStyle(
                         color: _hasStopped
                             ? const Color(0xFFA7F3D0)
@@ -574,9 +578,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        _isLowVolumeTip
-                            ? 'Suara terdeteksi pelan — dekatkan perangkat ke pembicara bila memungkinkan.'
-                            : 'Posisikan perangkat di tengah meja atau dekat sumber suara untuk tangkapan audio optimal.',
+                        _isLowVolumeTip ? tr.tipLowVolume : tr.tipNormalVolume,
                         style: TextStyle(
                           color: _isLowVolumeTip ? const Color(0xFFFCD34D) : const Color(0xFF94A3B8),
                           fontSize: 12,
@@ -604,10 +606,10 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                         children: [
                           const Icon(Icons.error_outline, size: 18, color: Color(0xFFF87171)),
                           const SizedBox(width: 8),
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'Gagal Membuat Notulensi',
-                              style: TextStyle(
+                              tr.failedCreateMinutes,
+                              style: const TextStyle(
                                 color: Color(0xFFFCA5A5),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
@@ -635,18 +637,18 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                             TextButton.icon(
                               onPressed: _saveAsDraft,
                               icon: const Icon(Icons.bookmark_border, size: 15, color: Color(0xFF94A3B8)),
-                              label: const Text(
-                                'Simpan ke Draft',
-                                style: TextStyle(color: Color(0xFF94A3B8), fontWeight: FontWeight.w600, fontSize: 12),
+                              label: Text(
+                                tr.saveToDraft,
+                                style: const TextStyle(color: Color(0xFF94A3B8), fontWeight: FontWeight.w600, fontSize: 12),
                               ),
                             ),
                           const SizedBox(width: 4),
                           TextButton.icon(
                             onPressed: _stopAndProcess,
                             icon: const Icon(Icons.refresh, size: 16, color: Color(0xFF10B981)),
-                            label: const Text(
-                              'Coba Lagi',
-                              style: TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold, fontSize: 12),
+                            label: Text(
+                              tr.retry,
+                              style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold, fontSize: 12),
                             ),
                           ),
                         ],
@@ -687,7 +689,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                       onPressed: _stopAndProcess,
                       icon: Icon(_hasStopped ? Icons.auto_awesome : Icons.stop_rounded, size: 20),
                       label: Text(
-                        _hasStopped ? 'Coba Buat Notulensi Lagi' : 'Selesai & Buat Notulensi',
+                        _hasStopped ? tr.tryCreateMinutesAgain : tr.finishAndCreateMinutes,
                         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -712,7 +714,7 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
     );
   }
 
-  Widget _buildProcessingScreen() {
+  Widget _buildProcessingScreen(AppStringsData tr) {
     return Scaffold(
       backgroundColor: const Color(0xFF0F1115),
       body: SafeArea(
@@ -737,9 +739,9 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
 
                 const SizedBox(height: 32),
 
-                const Text(
-                  'Menyusun Notulensi...',
-                  style: TextStyle(
+                Text(
+                  tr.creatingMinutesTitle,
+                  style: const TextStyle(
                     color: Color(0xFFF1F5F9),
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
@@ -766,10 +768,10 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                     color: const Color(0xFF181B21),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Text(
-                    'Sistem sedang menganalisis rekaman, menyaring percakapan, dan merangkum poin keputusan beserta tindak lanjutnya secara otomatis.',
+                  child: Text(
+                    tr.creatingMinutesDesc,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.5),
+                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.5),
                   ),
                 ),
 
@@ -787,9 +789,9 @@ class _RecordingScreenState extends State<RecordingScreen> with TickerProviderSt
                     });
                   },
                   icon: const Icon(Icons.arrow_back, size: 16, color: Color(0xFF94A3B8)),
-                  label: const Text(
-                    'Batalkan & Kembali',
-                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                  label: Text(
+                    tr.cancelAndBack,
+                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
                   ),
                 ),
 

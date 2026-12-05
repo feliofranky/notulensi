@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 
 class PdfService {
@@ -14,6 +15,7 @@ class PdfService {
 
   /// Generate file PDF sementara dengan layout resmi kantor (Justify & Anti Orphan Heading)
   static Future<Map<String, String>> _buildPdfTempFile(MeetingNote note) async {
+    final tr = AppStrings.current;
     final pdf = pw.Document();
 
     final primaryColor = PdfColor.fromHex('10B981');
@@ -22,7 +24,8 @@ class PdfService {
     final lightBg = PdfColor.fromHex('F8FAFC');
     final borderColor = PdfColor.fromHex('E2E8F0');
 
-    final dateStr = DateFormat('EEEE, dd MMMM yyyy - HH:mm', 'id').format(note.date);
+    final datePattern = tr.isEn ? 'EEEE, MMM dd, yyyy - HH:mm' : 'EEEE, dd MMMM yyyy - HH:mm';
+    final dateStr = DateFormat(datePattern, tr.localeCode).format(note.date);
 
     // Pecah teks alur pembahasan menjadi paragraf agar mengalir rapi antar halaman.
     // Jika AI mengirim 1 blok teks super panjang tanpa newline, pecah otomatis per bagian bernomor / 3-4 kalimat.
@@ -107,7 +110,7 @@ class PdfService {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'HERZNOTE | NOTULENSI RAPAT',
+                  tr.pdfTopBrand,
                   style: pw.TextStyle(
                     fontSize: 9.5,
                     fontWeight: pw.FontWeight.bold,
@@ -133,11 +136,11 @@ class PdfService {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'Dokumen notulensi resmi disusun oleh HerzNote AI',
+                  tr.docFooterCredit,
                   style: pw.TextStyle(fontSize: 8, color: grayColor),
                 ),
                 pw.Text(
-                  'Halaman ${context.pageNumber} dari ${context.pagesCount}',
+                  tr.pdfPageOf(context.pageNumber, context.pagesCount),
                   style: pw.TextStyle(fontSize: 8, color: grayColor),
                 ),
               ],
@@ -163,21 +166,21 @@ class PdfService {
               padding: const pw.EdgeInsets.only(top: 2, bottom: 4),
               child: pw.Table(
                 columnWidths: const {
-                  0: pw.FixedColumnWidth(85),
+                  0: pw.FixedColumnWidth(96),
                   1: pw.FixedColumnWidth(10),
                   2: pw.FlexColumnWidth(),
                 },
                 children: [
-                  _buildPdfMetaRow('Hari, Tanggal', dateStr, darkColor, grayColor),
-                  _buildPdfMetaRow('Waktu / Durasi', note.formattedDuration, darkColor, grayColor),
+                  _buildPdfMetaRow(tr.docDateLabel, dateStr, darkColor, grayColor),
+                  _buildPdfMetaRow(tr.docDurationLabel, note.formattedDuration, darkColor, grayColor),
                   if (note.location.trim().isNotEmpty)
-                    _buildPdfMetaRow('Tempat / Media', note.location.trim(), darkColor, grayColor),
+                    _buildPdfMetaRow(tr.metaLocationLabel, note.location.trim(), darkColor, grayColor),
                   if (note.leader.trim().isNotEmpty)
-                    _buildPdfMetaRow('Pimpinan Rapat', note.leader.trim(), darkColor, grayColor),
+                    _buildPdfMetaRow(tr.metaLeaderLabel, note.leader.trim(), darkColor, grayColor),
                   if (note.notetaker.trim().isNotEmpty)
-                    _buildPdfMetaRow('Notulis', note.notetaker.trim(), darkColor, grayColor),
+                    _buildPdfMetaRow(tr.metaNotetakerLabel, note.notetaker.trim(), darkColor, grayColor),
                   if (note.participants.trim().isNotEmpty)
-                    _buildPdfMetaRow('Peserta Hadir', note.participants.trim(), darkColor, grayColor),
+                    _buildPdfMetaRow(tr.metaParticipantsLabel, note.participants.trim(), darkColor, grayColor),
                 ],
               ),
             ),
@@ -192,7 +195,7 @@ class PdfService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'AGENDA RAPAT',
+                      tr.docSectionAgenda,
                       style: pw.TextStyle(
                         fontSize: 11.5,
                         fontWeight: pw.FontWeight.bold,
@@ -227,7 +230,7 @@ class PdfService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'RINGKASAN EKSEKUTIF',
+                      tr.docSectionSummary,
                       style: pw.TextStyle(
                         fontSize: 9.5,
                         fontWeight: pw.FontWeight.bold,
@@ -256,7 +259,7 @@ class PdfService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'KEPUTUSAN RAPAT',
+                      tr.docSectionDecisions,
                       style: pw.TextStyle(
                         fontSize: 11.5,
                         fontWeight: pw.FontWeight.bold,
@@ -297,7 +300,7 @@ class PdfService {
                   _tableDataCell(item.pic, darkColor),
                   _tableDataCell(item.deadline, grayColor, align: pw.TextAlign.center),
                   _tableDataCell(
-                    item.isCompleted ? 'Selesai' : '-',
+                    item.isCompleted ? tr.statusDone : '-',
                     item.isCompleted ? primaryColor : grayColor,
                     align: pw.TextAlign.center,
                     bold: item.isCompleted,
@@ -309,11 +312,11 @@ class PdfService {
             final headerRow = pw.TableRow(
               decoration: pw.BoxDecoration(color: primaryColor),
               children: [
-                _tableHeaderCell('No', align: pw.TextAlign.center),
-                _tableHeaderCell('Tugas / Pekerjaan'),
-                _tableHeaderCell('PIC'),
-                _tableHeaderCell('Deadline', align: pw.TextAlign.center),
-                _tableHeaderCell('Status', align: pw.TextAlign.center),
+                _tableHeaderCell(tr.docColNo, align: pw.TextAlign.center),
+                _tableHeaderCell(tr.docColTask),
+                _tableHeaderCell(tr.docColPic),
+                _tableHeaderCell(tr.docColDeadline, align: pw.TextAlign.center),
+                _tableHeaderCell(tr.docColStatus, align: pw.TextAlign.center),
               ],
             );
 
@@ -326,7 +329,7 @@ class PdfService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'ACTION ITEMS & PENANGGUNG JAWAB',
+                      tr.docSectionActions,
                       style: pw.TextStyle(
                         fontSize: 11.5,
                         fontWeight: pw.FontWeight.bold,
@@ -383,7 +386,7 @@ class PdfService {
                         border: pw.Border(bottom: pw.BorderSide(color: borderColor, width: 0.8)),
                       ),
                       child: pw.Text(
-                        'ALUR PEMBAHASAN',
+                        tr.docSectionTranscript,
                         style: pw.TextStyle(
                           fontSize: 11.5,
                           fontWeight: pw.FontWeight.bold,
@@ -423,9 +426,9 @@ class PdfService {
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.center,
                       children: [
-                        pw.Text('Disetujui oleh,', style: pw.TextStyle(fontSize: 9.5, color: darkColor)),
+                        pw.Text(tr.signApprovedBy, style: pw.TextStyle(fontSize: 9.5, color: darkColor)),
                         pw.SizedBox(height: 2),
-                        pw.Text('Pimpinan Rapat', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: darkColor)),
+                        pw.Text(tr.metaLeaderLabel, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: darkColor)),
                         pw.SizedBox(height: 48),
                         pw.Text(leaderSign, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: darkColor)),
                       ],
@@ -436,9 +439,9 @@ class PdfService {
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.center,
                       children: [
-                        pw.Text('Dibuat oleh,', style: pw.TextStyle(fontSize: 9.5, color: darkColor)),
+                        pw.Text(tr.signPreparedBy, style: pw.TextStyle(fontSize: 9.5, color: darkColor)),
                         pw.SizedBox(height: 2),
-                        pw.Text('Notulis', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: darkColor)),
+                        pw.Text(tr.metaNotetakerLabel, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: darkColor)),
                         pw.SizedBox(height: 48),
                         pw.Text(notetakerSign, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: darkColor)),
                       ],
@@ -561,21 +564,26 @@ class PdfService {
   /// Buka PDF yang tersimpan langsung di aplikasi PDF Viewer HP
   static Future<void> openSavedPdf(String uri) async {
     if (uri.isEmpty) return;
-    await _filesChannel.invokeMethod('openPdfUri', {'uri': uri});
+    await _filesChannel.invokeMethod('openPdfUri', {
+      'uri': uri,
+      'chooserTitle': AppStrings.current.openPdfWithChooser,
+    });
   }
 
   /// Generate dan langsung bagikan file PDF lewat Share Sheet Android
   static Future<void> generateAndSharePdf(MeetingNote note) async {
+    final tr = AppStrings.current;
     final tempInfo = await _buildPdfTempFile(note);
     await Share.shareXFiles(
       [XFile(tempInfo['filePath']!)],
-      subject: 'Notulensi: ${note.title}',
-      text: 'Lampiran dokumen PDF Notulensi Rapat: ${note.title}',
+      subject: tr.pdfShareSubject(note.title),
+      text: tr.pdfShareText(note.title),
     );
   }
 
   /// Tampilkan pop-up 2 pilihan PDF yang minimalis (Simpan ke Folder Download / Bagikan)
   static Future<void> showPdfOptionsSheet(BuildContext context, MeetingNote note) async {
+    final tr = AppStrings.of(context);
     final action = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF181B21),
@@ -600,9 +608,9 @@ class PdfService {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Dokumen PDF',
-                style: TextStyle(
+              Text(
+                tr.pdfSheetTitle,
+                style: const TextStyle(
                   color: Color(0xFFF1F5F9),
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -636,22 +644,22 @@ class PdfService {
                         child: const Icon(Icons.download_rounded, color: Color(0xFF10B981), size: 20),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Simpan ke Folder Download',
-                              style: TextStyle(
+                              tr.saveToDownloadsTitle,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Tersimpan langsung di HP dan bisa langsung dibuka',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.pdfSaveDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),
@@ -681,22 +689,22 @@ class PdfService {
                         child: const Icon(Icons.share_outlined, color: Color(0xFFF1F5F9), size: 20),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Bagikan PDF',
-                              style: TextStyle(
+                              tr.sharePdfTitle,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Kirim langsung ke WhatsApp, Email, atau Drive',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.shareSheetDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),
@@ -722,11 +730,11 @@ class PdfService {
             backgroundColor: const Color(0xFF181B21),
             behavior: SnackBarBehavior.floating,
             content: Text(
-              'Tersimpan di Download: ${res['fileName']}',
+              tr.savedToDownloadsMsg(res['fileName'] ?? ''),
               style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 13),
             ),
             action: SnackBarAction(
-              label: 'Buka',
+              label: tr.open,
               textColor: const Color(0xFF10B981),
               onPressed: () {
                 openSavedPdf(res['uri'] ?? '');
@@ -743,7 +751,7 @@ class PdfService {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: const Color(0xFFEF4444),
-          content: Text('Gagal memproses PDF: ${e.toString().replaceAll("Exception: ", "")}'),
+          content: Text(tr.pdfProcessFailed(e.toString().replaceAll("Exception: ", ""))),
         ),
       );
     }

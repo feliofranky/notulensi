@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
+import '../l10n/app_strings.dart';
 
 class AudioService {
   static const MethodChannel _recordingChannel = MethodChannel('com.herz.notulensi/recording');
@@ -23,7 +24,7 @@ class AudioService {
   Future<String> startRecording({int sampleRate = 16000}) async {
     final hasPermission = await checkAndRequestPermission();
     if (!hasPermission) {
-      throw Exception('Izin mikrofon tidak diberikan. Silakan izinkan perekaman audio di pengaturan HP.');
+      throw Exception(AppStrings.current.micPermissionDenied);
     }
 
     final dir = await getApplicationDocumentsDirectory();
@@ -50,7 +51,12 @@ class AudioService {
 
     // Keep screen awake & start Android Foreground Service with WakeLock
     try {
-      await _recordingChannel.invokeMethod('startRecordingService');
+      final tr = AppStrings.current;
+      await _recordingChannel.invokeMethod('startRecordingService', {
+        'title': tr.notifTitle,
+        'text': tr.notifText,
+        'channelName': tr.notifChannelName,
+      });
     } catch (_) {}
 
     return filePath;
@@ -70,7 +76,12 @@ class AudioService {
 
   Future<void> ensureKeepAwake() async {
     try {
-      await _recordingChannel.invokeMethod('startRecordingService');
+      final tr = AppStrings.current;
+      await _recordingChannel.invokeMethod('startRecordingService', {
+        'title': tr.notifTitle,
+        'text': tr.notifText,
+        'channelName': tr.notifChannelName,
+      });
     } catch (_) {}
   }
 

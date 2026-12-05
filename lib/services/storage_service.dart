@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 import 'gemini_service.dart';
 
@@ -36,6 +37,9 @@ class StorageService {
   static const String _keyModel = 'gemini_model';
   static const String _keySampleRate = 'audio_sample_rate';
   static const String _keyNotes = 'meeting_notes_v1';
+  static const String _keyAppLanguage = 'app_language_v1';
+  static const String _keyAiLanguage = 'ai_output_language_v1';
+  static const String _keyOnboardingSeen = 'onboarding_seen_v1';
 
   static const String defaultModel = 'gemini-3.5-flash-lite';
 
@@ -65,7 +69,7 @@ class StorageService {
       final migrated = [
         ApiKeyEntry(
           id: 'primary',
-          label: 'Akun Utama',
+          label: AppStrings.current.primaryAccountDefaultLabel,
           key: legacyKey,
         ),
       ];
@@ -126,7 +130,7 @@ class StorageService {
     }
     if (entries.isEmpty) {
       await saveApiKeyEntries([
-        ApiKeyEntry(id: 'primary', label: 'Akun Utama', key: clean),
+        ApiKeyEntry(id: 'primary', label: AppStrings.current.primaryAccountDefaultLabel, key: clean),
       ]);
     } else {
       entries[0] = ApiKeyEntry(
@@ -158,6 +162,39 @@ class StorageService {
   static Future<void> setSampleRate(int rate) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_keySampleRate, rate);
+  }
+
+  // App UI Language ('system', 'id', 'en')
+  static Future<String> getAppLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyAppLanguage) ?? 'system';
+  }
+
+  static Future<void> setAppLanguage(String lang) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyAppLanguage, lang);
+  }
+
+  // AI Output Language ('auto', 'id', 'en')
+  static Future<String> getAiLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyAiLanguage) ?? 'auto';
+  }
+
+  static Future<void> setAiLanguage(String lang) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyAiLanguage, lang);
+  }
+
+  // Onboarding flag
+  static Future<bool> hasSeenOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyOnboardingSeen) ?? false;
+  }
+
+  static Future<void> setOnboardingSeen([bool seen = true]) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyOnboardingSeen, seen);
   }
 
   // Meeting Notes

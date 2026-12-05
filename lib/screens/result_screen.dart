@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 import '../services/audio_export_service.dart';
 import '../services/docx_service.dart';
@@ -91,9 +92,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFFEF4444),
-            content: Text('Tidak dapat memutar berkas audio.'),
+          SnackBar(
+            backgroundColor: const Color(0xFFEF4444),
+            content: Text(AppStrings.of(context).audioPlaybackError),
           ),
         );
       }
@@ -177,20 +178,22 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   }
 
   void _copyWhatsAppFormat() {
+    final tr = AppStrings.of(context);
     Clipboard.setData(ClipboardData(text: _note.toWhatsAppFormat()));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        backgroundColor: Color(0xFF10B981),
-        content: Text('Format WhatsApp berhasil disalin!'),
-        duration: Duration(seconds: 2),
+      SnackBar(
+        backgroundColor: const Color(0xFF10B981),
+        content: Text(tr.waCopied),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
 
   void _shareNotulensi() {
+    final tr = AppStrings.of(context);
     Share.share(
       _note.toWhatsAppFormat(),
-      subject: 'Notulensi: ${_note.title}',
+      subject: tr.pdfShareSubject(_note.title),
     );
   }
 
@@ -217,6 +220,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   }
 
   Future<void> _editMeetingInfo() async {
+    final tr = AppStrings.of(context);
     final locCtrl = TextEditingController(text: _note.location);
     final leaderCtrl = TextEditingController(text: _note.leader);
     final notetakerCtrl = TextEditingController(text: _note.notetaker);
@@ -249,27 +253,27 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Informasi Tambahan Rapat (Opsional)',
-                style: TextStyle(
+              Text(
+                tr.meetingInfoSheetTitle,
+                style: const TextStyle(
                   color: Color(0xFFF1F5F9),
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Akan dicantumkan pada kop dan kolom tanda tangan Word & PDF.',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+              Text(
+                tr.meetingInfoSheetSubtitle,
+                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: locCtrl,
                 style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
                 decoration: InputDecoration(
-                  labelText: 'Tempat / Media Rapat',
+                  labelText: tr.metaLocationLabel,
                   labelStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                  hintText: 'Contoh: Ruang Rapat Lt. 2 / Zoom',
+                  hintText: tr.metaLocationHint,
                   hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
                   filled: true,
                   fillColor: const Color(0xFF0F1115),
@@ -285,9 +289,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                       controller: leaderCtrl,
                       style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
                       decoration: InputDecoration(
-                        labelText: 'Pimpinan Rapat',
+                        labelText: tr.metaLeaderLabel,
                         labelStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                        hintText: 'Bpk. Budi Santoso',
+                        hintText: tr.metaLeaderHint,
                         hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
                         filled: true,
                         fillColor: const Color(0xFF0F1115),
@@ -302,9 +306,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                       controller: notetakerCtrl,
                       style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
                       decoration: InputDecoration(
-                        labelText: 'Notulis',
+                        labelText: tr.metaNotetakerLabel,
                         labelStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                        hintText: 'Rina Lestari',
+                        hintText: tr.metaNotetakerHint,
                         hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
                         filled: true,
                         fillColor: const Color(0xFF0F1115),
@@ -320,9 +324,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 controller: partCtrl,
                 style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
                 decoration: InputDecoration(
-                  labelText: 'Daftar Peserta Hadir',
+                  labelText: tr.attendeesFieldLabel,
                   labelStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                  hintText: 'Budi, Siti, Andi, Deni, Rina',
+                  hintText: tr.attendeesHint,
                   hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
                   filled: true,
                   fillColor: const Color(0xFF0F1115),
@@ -336,7 +340,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+                    child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton(
@@ -353,7 +357,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                       _note.participants = partCtrl.text.trim();
                       Navigator.pop(ctx, true);
                     },
-                    child: const Text('Simpan'),
+                    child: Text(tr.save),
                   ),
                 ],
               ),
@@ -370,6 +374,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   }
 
   Future<void> _editOrAddAgenda({int? index}) async {
+    final tr = AppStrings.of(context);
     final isEdit = index != null;
     final initialText = isEdit ? _note.agenda[index] : '';
     final controller = TextEditingController(text: initialText);
@@ -380,7 +385,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          isEdit ? 'Ubah Agenda Rapat' : 'Tambah Agenda Rapat',
+          tr.editAddAgendaTitle(isEdit),
           style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold, fontSize: 16),
         ),
         content: TextField(
@@ -388,7 +393,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
           autofocus: true,
           style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
           decoration: InputDecoration(
-            hintText: 'Tuliskan pokok bahasan atau agenda...',
+            hintText: tr.agendaFieldHint,
             hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
             filled: true,
             fillColor: const Color(0xFF0F1115),
@@ -400,11 +405,11 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
           if (isEdit)
             TextButton(
               onPressed: () => Navigator.pop(ctx, {'action': 'delete'}),
-              child: const Text('Hapus', style: TextStyle(color: Color(0xFFF87171))),
+              child: Text(tr.delete, style: const TextStyle(color: Color(0xFFF87171))),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -414,7 +419,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () => Navigator.pop(ctx, {'action': 'save', 'text': controller.text.trim()}),
-            child: const Text('Simpan'),
+            child: Text(tr.save),
           ),
         ],
       ),
@@ -439,13 +444,14 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   }
 
   Future<void> _editTitle() async {
+    final tr = AppStrings.of(context);
     final controller = TextEditingController(text: _note.title);
     final newTitle = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Ubah Judul Rapat', style: TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold)),
+        title: Text(tr.editTitleDialog, style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold)),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -460,7 +466,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -470,7 +476,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Simpan'),
+            child: Text(tr.save),
           ),
         ],
       ),
@@ -483,6 +489,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   }
 
   Future<void> _editOrAddDecision({int? index}) async {
+    final tr = AppStrings.of(context);
     final isEdit = index != null;
     final controller = TextEditingController(text: isEdit ? _note.decisions[index] : '');
 
@@ -492,7 +499,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          isEdit ? 'Ubah Keputusan Rapat' : 'Tambah Keputusan Rapat',
+          tr.editAddDecisionTitle(isEdit),
           style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold, fontSize: 16),
         ),
         content: TextField(
@@ -502,7 +509,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
           minLines: 2,
           style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
           decoration: InputDecoration(
-            hintText: 'Tulis poin keputusan rapat...',
+            hintText: tr.decisionFieldHint,
             hintStyle: const TextStyle(color: Color(0xFF64748B)),
             filled: true,
             fillColor: const Color(0xFF0F1115),
@@ -514,11 +521,11 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
           if (isEdit)
             TextButton(
               onPressed: () => Navigator.pop(ctx, {'action': 'delete'}),
-              child: const Text('Hapus', style: TextStyle(color: Color(0xFFF87171))),
+              child: Text(tr.delete, style: const TextStyle(color: Color(0xFFF87171))),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -528,7 +535,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () => Navigator.pop(ctx, {'action': 'save', 'text': controller.text.trim()}),
-            child: const Text('Simpan'),
+            child: Text(tr.save),
           ),
         ],
       ),
@@ -553,6 +560,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   }
 
   Future<void> _editOrAddActionItem({int? index}) async {
+    final tr = AppStrings.of(context);
     final isEdit = index != null;
     final existing = isEdit ? _note.actionItems[index] : null;
     final taskCtrl = TextEditingController(text: existing?.task ?? '');
@@ -565,7 +573,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          isEdit ? 'Ubah Action Item' : 'Tambah Action Item',
+          tr.editAddActionTitle(isEdit),
           style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold, fontSize: 16),
         ),
         content: SingleChildScrollView(
@@ -579,7 +587,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 minLines: 1,
                 style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
                 decoration: InputDecoration(
-                  labelText: 'Tugas / Pekerjaan',
+                  labelText: tr.taskFieldLabel,
                   labelStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                   filled: true,
                   fillColor: const Color(0xFF0F1115),
@@ -592,9 +600,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 controller: picCtrl,
                 style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
                 decoration: InputDecoration(
-                  labelText: 'Penanggung Jawab (PIC)',
+                  labelText: tr.picFieldLabel,
                   labelStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                  hintText: 'Contoh: Budi / Tim Desain',
+                  hintText: tr.picFieldHint,
                   hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
                   filled: true,
                   fillColor: const Color(0xFF0F1115),
@@ -607,9 +615,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 controller: dlCtrl,
                 style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
                 decoration: InputDecoration(
-                  labelText: 'Batas Waktu (Opsional)',
+                  labelText: tr.deadlineFieldLabel,
                   labelStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                  hintText: 'Contoh: Jumat ini / 25 Nov',
+                  hintText: tr.deadlineFieldHint,
                   hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
                   filled: true,
                   fillColor: const Color(0xFF0F1115),
@@ -624,11 +632,11 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
           if (isEdit)
             TextButton(
               onPressed: () => Navigator.pop(ctx, {'action': 'delete'}),
-              child: const Text('Hapus', style: TextStyle(color: Color(0xFFF87171))),
+              child: Text(tr.delete, style: const TextStyle(color: Color(0xFFF87171))),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -640,10 +648,10 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
             onPressed: () => Navigator.pop(ctx, {
               'action': 'save',
               'task': taskCtrl.text.trim(),
-              'pic': picCtrl.text.trim().isEmpty ? 'Tim' : picCtrl.text.trim(),
+              'pic': picCtrl.text.trim().isEmpty ? tr.defaultPicTeam : picCtrl.text.trim(),
               'deadline': dlCtrl.text.trim().isEmpty ? '-' : dlCtrl.text.trim(),
             }),
-            child: const Text('Simpan'),
+            child: Text(tr.save),
           ),
         ],
       ),
@@ -674,13 +682,14 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
   }
 
   Future<void> _editSummary() async {
+    final tr = AppStrings.of(context);
     final controller = TextEditingController(text: _note.summary);
     final updated = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Ubah Ringkasan', style: TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold, fontSize: 16)),
+        title: Text(tr.editSummaryDialog, style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold, fontSize: 16)),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -697,7 +706,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -707,7 +716,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Simpan'),
+            child: Text(tr.save),
           ),
         ],
       ),
@@ -721,6 +730,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     return WillPopScope(
       onWillPop: () async {
         Navigator.pop(context, true);
@@ -733,18 +743,18 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
             icon: const Icon(Icons.arrow_back),
             onPressed: () => Navigator.pop(context, true),
           ),
-          title: const Text('Hasil Notulensi', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          title: Text(tr.resultTitle, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           backgroundColor: const Color(0xFF181B21),
           foregroundColor: const Color(0xFFF1F5F9),
           elevation: 0,
           actions: [
             IconButton(
-              tooltip: 'Ubah Judul',
+              tooltip: tr.editTitleTooltip,
               icon: const Icon(Icons.edit_outlined, size: 20),
               onPressed: _editTitle,
             ),
             IconButton(
-              tooltip: 'Ekspor Word (.docx)',
+              tooltip: tr.exportWordMenu,
               icon: _isExportingWord
                   ? const SizedBox(
                       width: 18,
@@ -755,7 +765,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               onPressed: _isExportingWord ? null : _exportWord,
             ),
             IconButton(
-              tooltip: 'Ekspor PDF',
+              tooltip: tr.exportPdfMenu,
               icon: _isExportingPdf
                   ? const SizedBox(
                       width: 18,
@@ -766,7 +776,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               onPressed: _isExportingPdf ? null : _exportPdf,
             ),
             IconButton(
-              tooltip: 'Bagikan',
+              tooltip: tr.share,
               icon: const Icon(Icons.share_outlined, size: 20),
               onPressed: _shareNotulensi,
             ),
@@ -778,9 +788,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
             labelColor: const Color(0xFF10B981),
             unselectedLabelColor: const Color(0xFF94A3B8),
             labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-            tabs: const [
-              Tab(text: 'Notulensi'),
-              Tab(text: 'Alur Pembahasan'),
+            tabs: [
+              Tab(text: tr.tabMinutes),
+              Tab(text: tr.tabDiscussionFlow),
             ],
           ),
         ),
@@ -793,7 +803,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 child: ElevatedButton.icon(
                   onPressed: _copyWhatsAppFormat,
                   icon: const Icon(Icons.copy, size: 16),
-                  label: const Text('Salin Format WA', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text(tr.copyWaFormat, maxLines: 1, overflow: TextOverflow.ellipsis),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF10B981),
                     foregroundColor: Colors.white,
@@ -839,15 +849,15 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
         body: TabBarView(
           controller: _tabController,
           children: [
-            _buildStructuredView(),
-            _buildDiscussionFlowView(),
+            _buildStructuredView(tr),
+            _buildDiscussionFlowView(tr),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildStructuredView() {
+  Widget _buildStructuredView(AppStringsData tr) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -906,14 +916,14 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: const Color(0xFF262A34)),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.add_circle_outline, size: 13, color: Color(0xFF10B981)),
-                          SizedBox(width: 6),
+                          const Icon(Icons.add_circle_outline, size: 13, color: Color(0xFF10B981)),
+                          const SizedBox(width: 6),
                           Text(
-                            '+ Tambah Info Rapat (Pimpinan, Notulis, Lokasi)',
-                            style: TextStyle(color: Color(0xFF10B981), fontSize: 11.5, fontWeight: FontWeight.bold),
+                            tr.addMeetingInfoBtn,
+                            style: const TextStyle(color: Color(0xFF10B981), fontSize: 11.5, fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
@@ -954,9 +964,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                             ),
                           ),
                           const SizedBox(width: 8),
-                          const Text(
-                            'INFORMASI RAPAT',
-                            style: TextStyle(
+                          Text(
+                            tr.sectionMeetingInfo,
+                            style: const TextStyle(
                               color: Color(0xFF94A3B8),
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
@@ -968,13 +978,13 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                       InkWell(
                         onTap: _editMeetingInfo,
                         borderRadius: BorderRadius.circular(6),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           child: Row(
                             children: [
-                              Icon(Icons.edit_outlined, size: 13, color: Color(0xFF10B981)),
-                              SizedBox(width: 4),
-                              Text('Ubah', style: TextStyle(color: Color(0xFF10B981), fontSize: 11.5, fontWeight: FontWeight.bold)),
+                              const Icon(Icons.edit_outlined, size: 13, color: Color(0xFF10B981)),
+                              const SizedBox(width: 4),
+                              Text(tr.edit, style: const TextStyle(color: Color(0xFF10B981), fontSize: 11.5, fontWeight: FontWeight.bold)),
                             ],
                           ),
                         ),
@@ -983,13 +993,13 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                   ),
                   const SizedBox(height: 10),
                   if (_note.location.trim().isNotEmpty)
-                    _buildMetaRow(Icons.place_outlined, 'Tempat / Media', _note.location.trim()),
+                    _buildMetaRow(Icons.place_outlined, tr.metaLocationLabel, _note.location.trim()),
                   if (_note.leader.trim().isNotEmpty)
-                    _buildMetaRow(Icons.person_outline, 'Pimpinan Rapat', _note.leader.trim()),
+                    _buildMetaRow(Icons.person_outline, tr.metaLeaderLabel, _note.leader.trim()),
                   if (_note.notetaker.trim().isNotEmpty)
-                    _buildMetaRow(Icons.edit_note_rounded, 'Notulis', _note.notetaker.trim()),
+                    _buildMetaRow(Icons.edit_note_rounded, tr.metaNotetakerLabel, _note.notetaker.trim()),
                   if (_note.participants.trim().isNotEmpty)
-                    _buildMetaRow(Icons.groups_outlined, 'Peserta Hadir', _note.participants.trim()),
+                    _buildMetaRow(Icons.groups_outlined, tr.metaParticipantsLabel, _note.participants.trim()),
                 ],
               ),
             ),
@@ -999,9 +1009,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
 
           // DECISIONS CARD (Editable + Addable)
           _buildSectionHeader(
-            'KEPUTUSAN RAPAT',
+            tr.sectionDecisions,
             Icons.gavel_rounded,
-            actionLabel: 'Tambah',
+            actionLabel: tr.add,
             actionIcon: Icons.add,
             onAction: () => _editOrAddDecision(),
           ),
@@ -1013,11 +1023,11 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               borderRadius: BorderRadius.circular(14),
             ),
             child: _note.decisions.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Text(
-                      'Belum ada poin keputusan. Ketuk Tambah untuk menambahkan.',
-                      style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                      tr.emptyDecisionsHint,
+                      style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                     ),
                   )
                 : Column(
@@ -1065,9 +1075,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
 
           // ACTION ITEMS & PIC CARD (Editable + Addable)
           _buildSectionHeader(
-            'ACTION ITEMS & PENANGGUNG JAWAB',
+            tr.sectionActionItems,
             Icons.task_alt,
-            actionLabel: 'Tambah',
+            actionLabel: tr.add,
             actionIcon: Icons.add,
             onAction: () => _editOrAddActionItem(),
           ),
@@ -1079,11 +1089,11 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               borderRadius: BorderRadius.circular(14),
             ),
             child: _note.actionItems.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                     child: Text(
-                      'Belum ada action items. Ketuk Tambah untuk menambahkan tugas.',
-                      style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                      tr.emptyActionItemsHint,
+                      style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                     ),
                   )
                 : Column(
@@ -1158,7 +1168,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                                                   borderRadius: BorderRadius.circular(6),
                                                 ),
                                                 child: Text(
-                                                  'Deadline: ${item.deadline}',
+                                                  '${tr.waDeadlinePrefix}: ${item.deadline}',
                                                   style: const TextStyle(
                                                     color: Color(0xFFA5B4FC),
                                                     fontSize: 11,
@@ -1172,9 +1182,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                                                   color: const Color(0xFF0F291E),
                                                   borderRadius: BorderRadius.circular(6),
                                                 ),
-                                                child: const Text(
-                                                  'Selesai',
-                                                  style: TextStyle(
+                                                child: Text(
+                                                  tr.statusDone,
+                                                  style: const TextStyle(
                                                     color: Color(0xFF10B981),
                                                     fontSize: 11,
                                                     fontWeight: FontWeight.bold,
@@ -1205,9 +1215,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
 
           // AGENDA RAPAT (Editable + Addable, Right Above Summary)
           _buildSectionHeader(
-            'AGENDA RAPAT',
+            tr.sectionAgenda,
             Icons.format_list_numbered_rounded,
-            actionLabel: 'Tambah',
+            actionLabel: tr.add,
             actionIcon: Icons.add,
             onAction: () => _editOrAddAgenda(),
           ),
@@ -1219,11 +1229,11 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               borderRadius: BorderRadius.circular(14),
             ),
             child: _note.agenda.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Text(
-                      'Belum ada poin agenda. Ketuk Tambah untuk menambahkan.',
-                      style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                      tr.emptyAgendaHint,
+                      style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                     ),
                   )
                 : Column(
@@ -1270,9 +1280,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
 
           // SUMMARY CARD (Editable)
           _buildSectionHeader(
-            'RINGKASAN PEMBAHASAN',
+            tr.sectionSummary,
             Icons.notes,
-            actionLabel: 'Ubah',
+            actionLabel: tr.edit,
             actionIcon: Icons.edit_outlined,
             onAction: _editSummary,
           ),
@@ -1284,7 +1294,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
               borderRadius: BorderRadius.circular(14),
             ),
             child: Text(
-              _note.summary.trim().isEmpty ? 'Tidak ada ringkasan pembahasan.' : _note.summary.trim(),
+              _note.summary.trim().isEmpty ? tr.emptySummaryHint : _note.summary.trim(),
               textAlign: TextAlign.justify,
               style: const TextStyle(
                 color: Color(0xFFF1F5F9),
@@ -1300,7 +1310,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
     );
   }
 
-  Widget _buildMiniAudioPlayer() {
+  Widget _buildMiniAudioPlayer(AppStringsData tr) {
     final maxMs = _durationMs > 0 ? _durationMs.toDouble() : 1.0;
     final currentMs = _positionMs.toDouble().clamp(0.0, maxMs);
 
@@ -1338,9 +1348,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Rekaman Audio Asli',
-                      style: TextStyle(
+                    Text(
+                      tr.originalAudioLabel,
+                      style: const TextStyle(
                         color: Color(0xFFF1F5F9),
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1358,14 +1368,14 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                               color: const Color(0xFF262A34),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.ios_share, size: 12, color: Color(0xFF38BDF8)),
-                                SizedBox(width: 4),
+                                const Icon(Icons.ios_share, size: 12, color: Color(0xFF38BDF8)),
+                                const SizedBox(width: 4),
                                 Text(
-                                  'Ekspor',
-                                  style: TextStyle(
+                                  tr.exportAudioPill,
+                                  style: const TextStyle(
                                     color: Color(0xFFCBD5E1),
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
@@ -1395,7 +1405,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
-                                  'Boost',
+                                  tr.boostPill,
                                   style: TextStyle(
                                     color: _isBoosted ? const Color(0xFF10B981) : const Color(0xFFCBD5E1),
                                     fontSize: 10.5,
@@ -1468,7 +1478,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
     );
   }
 
-  Widget _buildDiscussionFlowView() {
+  Widget _buildDiscussionFlowView(AppStringsData tr) {
     final text = _note.transcript.trim();
     final paragraphs = text.isEmpty
         ? <String>[]
@@ -1478,7 +1488,7 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          if (_hasAudioFile) _buildMiniAudioPlayer(),
+          if (_hasAudioFile) _buildMiniAudioPlayer(tr),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(18),
@@ -1489,13 +1499,13 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.timeline, size: 16, color: Color(0xFF10B981)),
-                    SizedBox(width: 8),
+                    const Icon(Icons.timeline, size: 16, color: Color(0xFF10B981)),
+                    const SizedBox(width: 8),
                     Text(
-                      'KRONOLOGI & ALUR RAPAT',
-                      style: TextStyle(
+                      tr.sectionTimeline,
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.1,
@@ -1506,9 +1516,9 @@ class _ResultScreenState extends State<ResultScreen> with SingleTickerProviderSt
                 ),
                 const SizedBox(height: 14),
                 if (paragraphs.isEmpty)
-                  const Text(
-                    'Alur pembahasan tidak tersedia.',
-                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
+                  Text(
+                    tr.emptyTranscriptHint,
+                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
                   )
                 else
                   ...paragraphs.map((pText) {

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 
 class DocxService {
@@ -24,7 +25,10 @@ class DocxService {
 
   /// Generate berkas Word (.docx) sementara dan kembalikan path serta nama berkas
   static Future<Map<String, String>> _buildDocxTempFile(MeetingNote note) async {
-    final dateStr = DateFormat('EEEE, dd MMMM yyyy - HH:mm', 'id').format(note.date);
+    final tr = AppStrings.current;
+    final datePattern = tr.isEn ? 'EEEE, MMM dd, yyyy - HH:mm' : 'EEEE, dd MMMM yyyy - HH:mm';
+    final dateStr = DateFormat(datePattern, tr.localeCode).format(note.date);
+    final xmlLang = tr.isEn ? 'en-US' : 'id-ID';
 
     // 1. [Content_Types].xml
     const contentTypesXml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -48,7 +52,7 @@ class DocxService {
 </Relationships>''';
 
     // 4. word/styles.xml (Standar tipografi Calibri / Arial, bersih & kompatibel Word/WPS/Docs)
-    const stylesXml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    final stylesXml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:docDefaults>
     <w:rPrDefault>
@@ -57,7 +61,7 @@ class DocxService {
         <w:sz w:val="22"/>
         <w:szCs w:val="22"/>
         <w:color w:val="111827"/>
-        <w:lang w:val="id-ID"/>
+        <w:lang w:val="$xmlLang"/>
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
@@ -89,7 +93,7 @@ class DocxService {
           <w:szCs w:val="18"/>
           <w:color w:val="10B981"/>
         </w:rPr>
-        <w:t>HERZNOTE | NOTULENSI RAPAT RESMI</w:t>
+        <w:t>${_esc(tr.docTopBrand)}</w:t>
       </w:r>
     </w:p>
 ''');
@@ -158,12 +162,12 @@ class DocxService {
 ''');
     }
 
-    addMetaRow('Hari, Tanggal', dateStr);
-    addMetaRow('Waktu / Durasi', note.formattedDuration);
-    if (note.location.trim().isNotEmpty) addMetaRow('Tempat / Media', note.location.trim());
-    if (note.leader.trim().isNotEmpty) addMetaRow('Pimpinan Rapat', note.leader.trim());
-    if (note.notetaker.trim().isNotEmpty) addMetaRow('Notulis', note.notetaker.trim());
-    if (note.participants.trim().isNotEmpty) addMetaRow('Peserta Hadir', note.participants.trim());
+    addMetaRow(tr.docDateLabel, dateStr);
+    addMetaRow(tr.docDurationLabel, note.formattedDuration);
+    if (note.location.trim().isNotEmpty) addMetaRow(tr.metaLocationLabel, note.location.trim());
+    if (note.leader.trim().isNotEmpty) addMetaRow(tr.metaLeaderLabel, note.leader.trim());
+    if (note.notetaker.trim().isNotEmpty) addMetaRow(tr.metaNotetakerLabel, note.notetaker.trim());
+    if (note.participants.trim().isNotEmpty) addMetaRow(tr.metaParticipantsLabel, note.participants.trim());
 
     docBuffer.write('    </w:tbl>\n');
 
@@ -184,7 +188,7 @@ class DocxService {
       <w:pPr><w:spacing w:before="160" w:after="100"/></w:pPr>
       <w:r>
         <w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/><w:color w:val="111827"/></w:rPr>
-        <w:t>AGENDA RAPAT</w:t>
+        <w:t>${_esc(tr.docSectionAgenda)}</w:t>
       </w:r>
     </w:p>
 ''');
@@ -208,7 +212,7 @@ class DocxService {
       <w:pPr><w:spacing w:before="200" w:after="100"/></w:pPr>
       <w:r>
         <w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/><w:color w:val="111827"/></w:rPr>
-        <w:t>RINGKASAN PEMBAHASAN</w:t>
+        <w:t>${_esc(tr.docSectionSummary)}</w:t>
       </w:r>
     </w:p>
 ''');
@@ -234,7 +238,7 @@ class DocxService {
       <w:pPr><w:spacing w:before="200" w:after="100"/></w:pPr>
       <w:r>
         <w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/><w:color w:val="111827"/></w:rPr>
-        <w:t>KEPUTUSAN RAPAT</w:t>
+        <w:t>${_esc(tr.docSectionDecisions)}</w:t>
       </w:r>
     </w:p>
 ''');
@@ -258,7 +262,7 @@ class DocxService {
       <w:pPr><w:spacing w:before="220" w:after="120"/></w:pPr>
       <w:r>
         <w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/><w:color w:val="111827"/></w:rPr>
-        <w:t>ACTION ITEMS &amp; PENANGGUNG JAWAB</w:t>
+        <w:t>${_esc(tr.docSectionActions)}</w:t>
       </w:r>
     </w:p>
     <w:tbl>
@@ -291,23 +295,23 @@ class DocxService {
         <w:trPr><w:tblHeader/></w:trPr>
         <w:tc>
           <w:tcPr><w:tcW w:w="600" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="10B981"/></w:tcPr>
-          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>No</w:t></w:r></w:p>
+          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${_esc(tr.docColNo)}</w:t></w:r></w:p>
         </w:tc>
         <w:tc>
           <w:tcPr><w:tcW w:w="4226" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="10B981"/></w:tcPr>
-          <w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Tugas / Pekerjaan</w:t></w:r></w:p>
+          <w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${_esc(tr.docColTask)}</w:t></w:r></w:p>
         </w:tc>
         <w:tc>
           <w:tcPr><w:tcW w:w="1800" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="10B981"/></w:tcPr>
-          <w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>PIC</w:t></w:r></w:p>
+          <w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${_esc(tr.docColPic)}</w:t></w:r></w:p>
         </w:tc>
         <w:tc>
           <w:tcPr><w:tcW w:w="1400" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="10B981"/></w:tcPr>
-          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Deadline</w:t></w:r></w:p>
+          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${_esc(tr.docColDeadline)}</w:t></w:r></w:p>
         </w:tc>
         <w:tc>
           <w:tcPr><w:tcW w:w="1000" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="10B981"/></w:tcPr>
-          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Status</w:t></w:r></w:p>
+          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${_esc(tr.docColStatus)}</w:t></w:r></w:p>
         </w:tc>
       </w:tr>
 ''');
@@ -317,7 +321,7 @@ class DocxService {
         final isEven = i % 2 == 1;
         final rowBg = isEven ? 'F8FAFC' : 'FFFFFF';
         final statusColor = item.isCompleted ? '10B981' : '6B7280';
-        final statusText = item.isCompleted ? 'Selesai' : '-';
+        final statusText = item.isCompleted ? tr.statusDone : '-';
 
         docBuffer.write('''
       <w:tr>
@@ -355,7 +359,7 @@ class DocxService {
       <w:pPr><w:spacing w:before="220" w:after="100"/></w:pPr>
       <w:r>
         <w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/><w:color w:val="111827"/></w:rPr>
-        <w:t>ALUR PEMBAHASAN</w:t>
+        <w:t>${_esc(tr.docSectionTranscript)}</w:t>
       </w:r>
     </w:p>
 ''');
@@ -416,14 +420,14 @@ class DocxService {
       <w:tr>
         <w:tc>
           <w:tcPr><w:tcW w:w="4513" w:type="dxa"/></w:tcPr>
-          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:t>Disetujui oleh,</w:t></w:r></w:p>
-          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Pimpinan Rapat</w:t></w:r></w:p>
+          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:t>${_esc(tr.signApprovedBy)}</w:t></w:r></w:p>
+          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>${_esc(tr.metaLeaderLabel)}</w:t></w:r></w:p>
           <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="900" w:after="40"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>$leaderSign</w:t></w:r></w:p>
         </w:tc>
         <w:tc>
           <w:tcPr><w:tcW w:w="4513" w:type="dxa"/></w:tcPr>
-          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:t>Dibuat oleh,</w:t></w:r></w:p>
-          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Notulis</w:t></w:r></w:p>
+          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:t>${_esc(tr.signPreparedBy)}</w:t></w:r></w:p>
+          <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="40"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>${_esc(tr.metaNotetakerLabel)}</w:t></w:r></w:p>
           <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="900" w:after="40"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>$notetakerSign</w:t></w:r></w:p>
         </w:tc>
       </w:tr>
@@ -456,7 +460,7 @@ class DocxService {
     final zipEncoder = ZipEncoder();
     final docxBytes = zipEncoder.encode(archive);
     if (docxBytes == null) {
-      throw Exception('Gagal mengompresi struktur dokumen Word');
+      throw Exception(tr.docxCompressFailed);
     }
 
     final dir = await getTemporaryDirectory();
@@ -470,6 +474,7 @@ class DocxService {
 
   /// Ekspor dokumen Word dengan Bottom Sheet elegan 2 opsi: Simpan ke Download & Bagikan
   static Future<void> exportDocx(MeetingNote note, BuildContext context) async {
+    final tr = AppStrings.of(context);
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -496,18 +501,18 @@ class DocxService {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Ekspor Dokumen Word (.docx)',
-                style: TextStyle(
+              Text(
+                tr.docxSheetTitle,
+                style: const TextStyle(
                   color: Color(0xFFF1F5F9),
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Format standar rapi siap cetak dan mudah diedit di Microsoft Word & WPS.',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+              Text(
+                tr.docxSheetSubtitle,
+                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
               ),
               const SizedBox(height: 20),
 
@@ -536,22 +541,22 @@ class DocxService {
                         child: const Icon(Icons.download_rounded, color: Color(0xFF38BDF8), size: 22),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Simpan ke Folder Download',
-                              style: TextStyle(
+                              tr.saveToDownloadsTitle,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Tersimpan di memori HP agar mudah dibuka',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.docxSaveDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),
@@ -589,22 +594,22 @@ class DocxService {
                         child: const Icon(Icons.share_rounded, color: Color(0xFF10B981), size: 22),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Bagikan Dokumen (.docx)',
-                              style: TextStyle(
+                              tr.shareDocxTitle,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Kirim via WhatsApp, Email, Telegram, dll.',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.shareDocxDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),
@@ -622,6 +627,7 @@ class DocxService {
   }
 
   static Future<void> _saveDocxToDownloads(MeetingNote note, BuildContext context) async {
+    final tr = AppStrings.of(context);
     try {
       final info = await _buildDocxTempFile(note);
       final filePath = info['filePath']!;
@@ -637,14 +643,17 @@ class DocxService {
           SnackBar(
             backgroundColor: const Color(0xFF10B981),
             duration: const Duration(seconds: 4),
-            content: Text('Disimpan ke Download: $fileName'),
+            content: Text(tr.savedToDownloadsMsg(fileName)),
             action: (savedUri != null && savedUri.isNotEmpty)
                 ? SnackBarAction(
-                    label: 'Buka',
+                    label: tr.open,
                     textColor: Colors.white,
                     onPressed: () async {
                       try {
-                        await _filesChannel.invokeMethod('openDocxUri', {'uri': savedUri});
+                        await _filesChannel.invokeMethod('openDocxUri', {
+                          'uri': savedUri,
+                          'chooserTitle': tr.openDocxWithChooser,
+                        });
                       } catch (_) {}
                     },
                   )
@@ -657,7 +666,7 @@ class DocxService {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFFEF4444),
-            content: Text('Gagal menyimpan Word: ${e.toString()}'),
+            content: Text(tr.docxSaveFailed(e.toString())),
           ),
         );
       }
@@ -665,22 +674,22 @@ class DocxService {
   }
 
   static Future<void> _shareDocx(MeetingNote note, BuildContext context) async {
+    final tr = AppStrings.of(context);
     try {
       final info = await _buildDocxTempFile(note);
       final filePath = info['filePath']!;
-      final fileName = info['fileName']!;
 
       await Share.shareXFiles(
         [XFile(filePath, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')],
         subject: note.title,
-        text: 'Dokumen Notulensi Rapat: ${note.title}',
+        text: tr.docxShareText(note.title),
       );
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFFEF4444),
-            content: Text('Gagal membagikan Word: ${e.toString()}'),
+            content: Text(tr.docxShareFailed(e.toString())),
           ),
         );
       }

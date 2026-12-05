@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:intl/intl.dart';
+import '../l10n/app_strings.dart';
 
 class ActionItem {
   String task;
@@ -66,32 +67,24 @@ class MeetingNote {
     this.isDraft = false,
   });
 
-  String get formattedDuration {
-    final hours = durationSeconds ~/ 3600;
-    final minutes = (durationSeconds % 3600) ~/ 60;
-    final seconds = durationSeconds % 60;
-    if (hours > 0) {
-      return '${hours}j ${minutes}m ${seconds}d';
-    }
-    if (minutes > 0) {
-      return '${minutes}m ${seconds}d';
-    }
-    return '${seconds} detik';
-  }
+  String get formattedDuration => AppStrings.current.formatDuration(durationSeconds);
 
   String get formattedDate {
-    return DateFormat('dd MMMM yyyy, HH:mm', 'id').format(date);
+    final tr = AppStrings.current;
+    final pattern = tr.isEn ? 'MMM dd, yyyy, HH:mm' : 'dd MMMM yyyy, HH:mm';
+    return DateFormat(pattern, tr.localeCode).format(date);
   }
 
   /// Nama file ekspor resmi (utuh di batas kata maks ~75 karakter + timestamp rapat agar rapi & Auto-Replace tetap aktif)
   String buildExportFileName(String ext) {
+    final tr = AppStrings.current;
     final rawClean = title
         .replaceAll(RegExp(r'[^a-zA-Z0-9\s_-]'), '')
         .trim()
         .replaceAll(RegExp(r'\s+'), '_');
     String shortName;
     if (rawClean.isEmpty) {
-      shortName = 'Rapat';
+      shortName = tr.exportFileFallbackName;
     } else if (rawClean.length <= 75) {
       shortName = rawClean;
     } else {
@@ -100,35 +93,37 @@ class MeetingNote {
       shortName = (lastUnderscore > 20) ? cut.substring(0, lastUnderscore) : cut;
     }
     final dateTag = DateFormat('yyyyMMdd_HHmm').format(date);
-    return 'Notulensi_${shortName}_$dateTag.$ext';
+    return '${tr.exportFilePrefix}_${shortName}_$dateTag.$ext';
   }
 
   /// Format rapi, visual, dan keren siap dibagikan ke WhatsApp dengan ikon elegan
   String toWhatsAppFormat() {
+    final tr = AppStrings.current;
     final buffer = StringBuffer();
-    final dateStr = DateFormat('EEEE, dd MMM yyyy - HH:mm', 'id').format(date);
+    final datePattern = tr.isEn ? 'EEEE, MMM dd, yyyy - HH:mm' : 'EEEE, dd MMM yyyy - HH:mm';
+    final dateStr = DateFormat(datePattern, tr.localeCode).format(date);
 
-    buffer.writeln('📋 *NOTULENSI RAPAT: ${title.toUpperCase()}*');
+    buffer.writeln('📋 ${tr.waHeader(title)}');
     buffer.writeln('🗓️ $dateStr');
-    buffer.writeln('⏱️ Durasi Rekaman: $formattedDuration');
+    buffer.writeln('⏱️ ${tr.waDurationLabel}: $formattedDuration');
     if (location.trim().isNotEmpty) {
-      buffer.writeln('📍 Tempat/Media: ${location.trim()}');
+      buffer.writeln('📍 ${tr.metaLocationLabel}: ${location.trim()}');
     }
     if (leader.trim().isNotEmpty) {
-      buffer.writeln('👤 Pimpinan Rapat: ${leader.trim()}');
+      buffer.writeln('👤 ${tr.metaLeaderLabel}: ${leader.trim()}');
     }
     if (notetaker.trim().isNotEmpty) {
-      buffer.writeln('✍️ Notulis: ${notetaker.trim()}');
+      buffer.writeln('✍️ ${tr.metaNotetakerLabel}: ${notetaker.trim()}');
     }
     if (participants.trim().isNotEmpty) {
-      buffer.writeln('👥 Peserta Hadir: ${participants.trim()}');
+      buffer.writeln('👥 ${tr.metaParticipantsLabel}: ${participants.trim()}');
     }
     buffer.writeln('━━━━━━━━━━━━━━━━━━━━');
     buffer.writeln('━━━━━━━━━━━━━━━━━━━━');
     buffer.writeln('');
 
     if (agenda.isNotEmpty) {
-      buffer.writeln('📌 *AGENDA RAPAT:*');
+      buffer.writeln('📌 ${tr.waAgendaHeader}');
       for (int i = 0; i < agenda.length; i++) {
         buffer.writeln('${i + 1}. ${agenda[i]}');
       }
@@ -136,13 +131,13 @@ class MeetingNote {
     }
 
     if (summary.trim().isNotEmpty) {
-      buffer.writeln('📝 *RINGKASAN EKSEKUTIF:*');
+      buffer.writeln('📝 ${tr.waSummaryHeader}');
       buffer.writeln(summary.trim());
       buffer.writeln('');
     }
 
     if (decisions.isNotEmpty) {
-      buffer.writeln('⚖️ *KEPUTUSAN RAPAT:*');
+      buffer.writeln('⚖️ ${tr.waDecisionsHeader}');
       for (int i = 0; i < decisions.length; i++) {
         buffer.writeln('${i + 1}. ${decisions[i]}');
       }
@@ -150,11 +145,11 @@ class MeetingNote {
     }
 
     if (actionItems.isNotEmpty) {
-      buffer.writeln('✅ *ACTION ITEMS & PIC:*');
+      buffer.writeln('✅ ${tr.waActionItemsHeader}');
       for (int i = 0; i < actionItems.length; i++) {
         final item = actionItems[i];
-        final dl = item.deadline != '-' ? ' (Deadline: ${item.deadline})' : '';
-        final status = item.isCompleted ? ' ✅ [Selesai]' : '';
+        final dl = item.deadline != '-' ? ' (${tr.waDeadlinePrefix}: ${item.deadline})' : '';
+        final status = item.isCompleted ? ' ✅ [${tr.statusDone}]' : '';
         buffer.writeln('${i + 1}. [${item.pic}] ${item.task}$dl$status');
       }
       buffer.writeln('');
@@ -162,7 +157,7 @@ class MeetingNote {
 
     buffer.writeln('════════════════════');
     buffer.writeln('════════════════════');
-    buffer.writeln('_Disusun otomatis oleh HerzNote AI_');
+    buffer.writeln(tr.waFooter);
 
     return buffer.toString();
   }
@@ -188,7 +183,7 @@ class MeetingNote {
 
   factory MeetingNote.fromJson(Map<String, dynamic> json) => MeetingNote(
         id: json['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
-        title: json['title'] ?? 'Rapat Tanpa Judul',
+        title: json['title'] ?? AppStrings.current.untitledMeeting,
         date: json['date'] != null
             ? DateTime.parse(json['date'])
             : DateTime.now(),

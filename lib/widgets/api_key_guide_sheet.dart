@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../l10n/app_strings.dart';
 
 class ApiKeyGuideSheet {
   static const MethodChannel _filesChannel = MethodChannel('com.herz.notulensi/files');
   static const String _aiStudioUrl = 'https://aistudio.google.com/apikey';
 
   static Future<void> _openAiStudio(BuildContext context) async {
+    final tr = AppStrings.of(context);
     try {
       await _filesChannel.invokeMethod('openExternalUrl', {'url': _aiStudioUrl});
     } catch (_) {
       await Clipboard.setData(const ClipboardData(text: _aiStudioUrl));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF181B21),
-            content: Text('Tautan disalin. Silakan buka di browser HP Anda.'),
+          SnackBar(
+            backgroundColor: const Color(0xFF181B21),
+            content: Text(tr.linkCopiedFallback),
           ),
         );
       }
@@ -22,6 +24,7 @@ class ApiKeyGuideSheet {
   }
 
   static Future<void> show(BuildContext context) async {
+    final tr = AppStrings.of(context);
     await showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -59,9 +62,9 @@ class ApiKeyGuideSheet {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'Panduan Buat API Key',
-                                style: TextStyle(
+                              Text(
+                                tr.guideTitle,
+                                style: const TextStyle(
                                   color: Color(0xFFF1F5F9),
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -69,7 +72,7 @@ class ApiKeyGuideSheet {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Ikuti 6 langkah mudah berikut untuk membuat kunci gratis (tanpa kartu kredit).',
+                                tr.guideSubtitle,
                                 style: TextStyle(
                                   color: const Color(0xFF94A3B8).withOpacity(0.95),
                                   fontSize: 12.5,
@@ -80,7 +83,7 @@ class ApiKeyGuideSheet {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Tutup',
+                          tooltip: tr.close,
                           icon: const Icon(Icons.close, color: Color(0xFF94A3B8)),
                           onPressed: () => Navigator.pop(sheetCtx),
                         ),
@@ -99,9 +102,9 @@ class ApiKeyGuideSheet {
                             child: ElevatedButton.icon(
                               onPressed: () => _openAiStudio(sheetCtx),
                               icon: const Icon(Icons.open_in_new, size: 17),
-                              label: const Text(
-                                'Buka Google AI Studio',
-                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                              label: Text(
+                                tr.openAiStudio,
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
                               ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF10B981),
@@ -120,18 +123,18 @@ class ApiKeyGuideSheet {
                               await Clipboard.setData(const ClipboardData(text: _aiStudioUrl));
                               if (sheetCtx.mounted) {
                                 ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                                  const SnackBar(
-                                    backgroundColor: Color(0xFF10B981),
-                                    content: Text('Tautan aistudio.google.com/apikey disalin.'),
-                                    duration: Duration(seconds: 2),
+                                  SnackBar(
+                                    backgroundColor: const Color(0xFF10B981),
+                                    content: Text(tr.aiStudioLinkCopied),
+                                    duration: const Duration(seconds: 2),
                                   ),
                                 );
                               }
                             },
                             icon: const Icon(Icons.copy, size: 16, color: Color(0xFFCBD5E1)),
-                            label: const Text(
-                              'Salin Link',
-                              style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 12.5, fontWeight: FontWeight.w600),
+                            label: Text(
+                              tr.copyLink,
+                              style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 12.5, fontWeight: FontWeight.w600),
                             ),
                             style: TextButton.styleFrom(
                               backgroundColor: const Color(0xFF0F1115),
@@ -151,36 +154,12 @@ class ApiKeyGuideSheet {
                       controller: scrollController,
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                       children: [
-                        _buildStepCard(
-                          step: '1',
-                          title: 'Buka Halaman Google AI Studio',
-                          desc: 'Tekan tombol hijau "Buka Google AI Studio" di atas untuk membuka halaman resmi Google di browser HP Anda.',
-                        ),
-                        _buildStepCard(
-                          step: '2',
-                          title: 'Masuk dengan Akun Gmail',
-                          desc: 'Login memakai akun Google atau Gmail Anda seperti biasa. Jika muncul layar persetujuan syarat layanan, centang lalu tekan Lanjutkan.',
-                        ),
-                        _buildStepCard(
-                          step: '3',
-                          title: 'Tekan Tombol "Create API key"',
-                          desc: 'Di halaman tersebut, cari lalu tekan tombol bertuliskan "Create API key".',
-                        ),
-                        _buildStepCard(
-                          step: '4',
-                          title: 'Pilih Buat di Project Baru',
-                          desc: 'Pilih opsi "Create API key in new project" agar kuota penggunaan berdiri sendiri dan optimal, lalu tunggu beberapa saat hingga kode kunci muncul.',
-                        ),
-                        _buildStepCard(
-                          step: '5',
-                          title: 'Salin (Copy) Kode Kunci',
-                          desc: 'Tekan tombol "Copy" di samping kode kunci yang muncul (biasanya diawali huruf AIza... atau AQ...).',
-                        ),
-                        _buildStepCard(
-                          step: '6',
-                          title: 'Tempel ke Aplikasi HERZnote',
-                          desc: 'Kembali ke HERZnote, tekan ikon Tempel di kotak API Key, tekan "Tambahkan", lalu tekan tombol hijau "Simpan Pengaturan".',
-                        ),
+                        for (final stepItem in tr.guideSteps)
+                          _buildStepCard(
+                            step: stepItem['step'] ?? '',
+                            title: stepItem['title'] ?? '',
+                            desc: stepItem['desc'] ?? '',
+                          ),
 
                         const SizedBox(height: 6),
 
@@ -194,13 +173,13 @@ class ApiKeyGuideSheet {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Row(
+                              Row(
                                 children: [
-                                  Icon(Icons.info_outline, size: 16, color: Color(0xFF10B981)),
-                                  SizedBox(width: 8),
+                                  const Icon(Icons.info_outline, size: 16, color: Color(0xFF10B981)),
+                                  const SizedBox(width: 8),
                                   Text(
-                                    'Catatan Penting',
-                                    style: TextStyle(
+                                    tr.importantNotesTitle,
+                                    style: const TextStyle(
                                       color: Color(0xFFA7F3D0),
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
@@ -209,20 +188,11 @@ class ApiKeyGuideSheet {
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              _buildNoteRow(
-                                'Gratis',
-                                'Pembuatan API Key Google tidak memungut biaya dan tidak meminta kartu kredit.',
-                              ),
+                              _buildNoteRow(tr.noteFreeLabel, tr.noteFreeText),
                               const SizedBox(height: 8),
-                              _buildNoteRow(
-                                'Rahasia',
-                                'Jangan bagikan kode API Key Anda kepada pihak lain.',
-                              ),
+                              _buildNoteRow(tr.notePrivateLabel, tr.notePrivateText),
                               const SizedBox(height: 8),
-                              _buildNoteRow(
-                                'Cadangan',
-                                'Jika kuota harian habis, ulangi langkah ini memakai akun Gmail lain sebagai API Key Cadangan.',
-                              ),
+                              _buildNoteRow(tr.noteBackupLabel, tr.noteBackupText),
                             ],
                           ),
                         ),
@@ -238,9 +208,9 @@ class ApiKeyGuideSheet {
                               elevation: 0,
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            child: const Text(
-                              'Mengerti, Tutup',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                            child: Text(
+                              tr.gotItClose,
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                             ),
                           ),
                         ),

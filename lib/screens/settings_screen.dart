@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../l10n/app_strings.dart';
 import '../services/backup_service.dart';
 import '../services/gemini_service.dart';
 import '../services/storage_service.dart';
@@ -19,6 +20,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<ApiKeyEntry> _apiKeyEntries = [];
   bool _showAddForm = false;
   int _selectedSampleRate = 16000;
+  String _selectedAppLanguage = AppStrings.langSystem;
+  String _selectedAiLanguage = AppStrings.aiLangAuto;
   bool _isLoading = true;
 
   // Status uji koneksi per entry ID
@@ -70,12 +73,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadSettings() async {
     final entries = await StorageService.getApiKeyEntries();
     final rate = await StorageService.getSampleRate();
+    final appLang = await StorageService.getAppLanguage();
+    final aiLang = await StorageService.getAiLanguage();
 
     if (mounted) {
       setState(() {
         _apiKeyEntries = entries;
         _showAddForm = entries.isEmpty;
         _selectedSampleRate = rate;
+        _selectedAppLanguage = appLang;
+        _selectedAiLanguage = aiLang;
         _isLoading = false;
       });
     }
@@ -91,13 +98,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _addPendingKeyToList({bool showFeedback = true}) {
+    final tr = AppStrings.current;
     final cleanKey = _extractCleanKey(_apiKeyController.text);
     if (cleanKey.isEmpty) {
       if (showFeedback && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF26191B),
-            content: Text('Masukkan API Key terlebih dahulu.'),
+          SnackBar(
+            backgroundColor: const Color(0xFF26191B),
+            content: Text(tr.errEnterApiKey),
           ),
         );
       }
@@ -107,9 +115,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (cleanKey.contains('•')) {
       if (showFeedback && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF26191B),
-            content: Text('API Key tidak valid. Tempel kunci asli dari Google AI Studio.'),
+          SnackBar(
+            backgroundColor: const Color(0xFF26191B),
+            content: Text(tr.errMaskedApiKey),
           ),
         );
       }
@@ -120,9 +128,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (duplicate) {
       if (showFeedback && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF26191B),
-            content: Text('API Key ini sudah terdaftar di daftar.'),
+          SnackBar(
+            backgroundColor: const Color(0xFF26191B),
+            content: Text(tr.errDuplicateApiKey),
           ),
         );
       }
@@ -133,7 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final labelInput = _labelController.text.trim();
     final label = labelInput.isNotEmpty
         ? labelInput
-        : (nextIndex == 1 ? 'Akun Utama' : 'Cadangan $nextIndex');
+        : (nextIndex == 1 ? tr.primaryAccountDefaultLabel : tr.backupAccountLabel(nextIndex));
 
     final entry = ApiKeyEntry(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -162,7 +170,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) {
         setState(() {
           _testSuccessById[entry.id] = true;
-          _testStatusById[entry.id] = 'Terhubung';
+          _testStatusById[entry.id] = AppStrings.current.testKeyConnected;
         });
       }
     } catch (e) {
@@ -214,6 +222,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _saveSettings() async {
+    final tr = AppStrings.current;
     // Jika user langsung menekan Simpan saat masih ada key di kolom input, tambahkan otomatis
     if (_apiKeyController.text.trim().isNotEmpty) {
       _addPendingKeyToList(showFeedback: false);
@@ -221,27 +230,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     await StorageService.saveApiKeyEntries(_apiKeyEntries);
     await StorageService.setSampleRate(_selectedSampleRate);
+    await StorageService.setAiLanguage(_selectedAiLanguage);
+    await AppStrings.setAppLanguage(_selectedAppLanguage);
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: Color(0xFF10B981),
-          content: Text('Pengaturan berhasil disimpan.'),
-          duration: Duration(seconds: 2),
+        SnackBar(
+          backgroundColor: const Color(0xFF10B981),
+          content: Text(tr.settingsSavedMsg),
+          duration: const Duration(seconds: 2),
         ),
       );
       Navigator.pop(context, true);
     }
   }
 
+  Widget _buildLanguageChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF10B981) : const Color(0xFF0F1115),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: selected ? Colors.white : const Color(0xFF94A3B8),
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     return Scaffold(
       backgroundColor: const Color(0xFF0F1115),
       appBar: AppBar(
-        title: const Text(
-          'Pengaturan',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        title: Text(
+          tr.settingsTitle,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         backgroundColor: const Color(0xFF181B21),
         foregroundColor: const Color(0xFFF1F5F9),
@@ -254,17 +297,136 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // LANGUAGE & AI OUTPUT SECTION
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text(
+                      tr.sectionLanguage,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.2,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF181B21),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr.appLanguageLabel,
+                          style: const TextStyle(
+                            color: Color(0xFFF1F5F9),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          tr.appLanguageDesc,
+                          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            _buildLanguageChip(
+                              label: tr.langOptionSystem,
+                              selected: _selectedAppLanguage == AppStrings.langSystem,
+                              onTap: () async {
+                                setState(() => _selectedAppLanguage = AppStrings.langSystem);
+                                await AppStrings.setAppLanguage(AppStrings.langSystem);
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            _buildLanguageChip(
+                              label: tr.langOptionEn,
+                              selected: _selectedAppLanguage == AppStrings.langEn,
+                              onTap: () async {
+                                setState(() => _selectedAppLanguage = AppStrings.langEn);
+                                await AppStrings.setAppLanguage(AppStrings.langEn);
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            _buildLanguageChip(
+                              label: tr.langOptionId,
+                              selected: _selectedAppLanguage == AppStrings.langId,
+                              onTap: () async {
+                                setState(() => _selectedAppLanguage = AppStrings.langId);
+                                await AppStrings.setAppLanguage(AppStrings.langId);
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        const Divider(height: 1, color: Color(0xFF262A34)),
+                        const SizedBox(height: 14),
+                        Text(
+                          tr.aiLanguageLabel,
+                          style: const TextStyle(
+                            color: Color(0xFFF1F5F9),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          tr.aiLanguageDesc,
+                          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            _buildLanguageChip(
+                              label: tr.aiLangOptionAuto,
+                              selected: _selectedAiLanguage == AppStrings.aiLangAuto,
+                              onTap: () async {
+                                setState(() => _selectedAiLanguage = AppStrings.aiLangAuto);
+                                await StorageService.setAiLanguage(AppStrings.aiLangAuto);
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            _buildLanguageChip(
+                              label: tr.aiLangOptionEn,
+                              selected: _selectedAiLanguage == AppStrings.aiLangEn,
+                              onTap: () async {
+                                setState(() => _selectedAiLanguage = AppStrings.aiLangEn);
+                                await StorageService.setAiLanguage(AppStrings.aiLangEn);
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            _buildLanguageChip(
+                              label: tr.aiLangOptionId,
+                              selected: _selectedAiLanguage == AppStrings.aiLangId,
+                              onTap: () async {
+                                setState(() => _selectedAiLanguage = AppStrings.aiLangId);
+                                await StorageService.setAiLanguage(AppStrings.aiLangId);
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
                   // MULTI-API KEY SECTION
                   Padding(
                     padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Flexible(
+                        Flexible(
                           child: Text(
-                            'GOOGLE GEMINI API KEY',
+                            tr.sectionApiKey,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 1.2,
@@ -282,7 +444,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                                   child: Text(
-                                    _isTestingAll ? 'Menguji...' : 'Uji Semua',
+                                    _isTestingAll ? tr.testingBtn : tr.testAllBtn,
                                     style: const TextStyle(
                                       color: Color(0xFF10B981),
                                       fontSize: 11.5,
@@ -302,14 +464,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   color: const Color(0xFF0F291E),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.help_outline_rounded, size: 13, color: Color(0xFF10B981)),
-                                    SizedBox(width: 4),
+                                    const Icon(Icons.help_outline_rounded, size: 13, color: Color(0xFF10B981)),
+                                    const SizedBox(width: 4),
                                     Text(
-                                      'Panduan',
-                                      style: TextStyle(
+                                      tr.guideButtonShort,
+                                      style: const TextStyle(
                                         color: Color(0xFF6EE7B7),
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
@@ -333,9 +495,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Kelola satu atau beberapa API Key dari akun Google berbeda. Sistem akan beralih otomatis ke key cadangan apabila batas kuota tercapai.',
-                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+                        Text(
+                          tr.apiKeyIntro,
+                          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
                         ),
                         const SizedBox(height: 14),
 
@@ -369,7 +531,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           borderRadius: BorderRadius.circular(6),
                                         ),
                                         child: Text(
-                                          isPrimary ? 'Utama' : 'Cadangan #${index + 1}',
+                                          isPrimary ? tr.primaryBadge : tr.backupBadge(index + 1),
                                           style: TextStyle(
                                             color: isPrimary ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
                                             fontSize: 10,
@@ -391,7 +553,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       ),
                                       if (!isPrimary)
                                         IconButton(
-                                          tooltip: 'Jadikan Utama',
+                                          tooltip: tr.makePrimaryTooltip,
                                           icon: const Icon(Icons.arrow_upward, size: 17, color: Color(0xFF94A3B8)),
                                           padding: const EdgeInsets.all(4),
                                           constraints: const BoxConstraints(),
@@ -399,7 +561,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         ),
                                       const SizedBox(width: 4),
                                       IconButton(
-                                        tooltip: 'Hapus API Key',
+                                        tooltip: tr.deleteKeyTooltip,
                                         icon: const Icon(Icons.delete_outline, size: 17, color: Color(0xFFF87171)),
                                         padding: const EdgeInsets.all(4),
                                         constraints: const BoxConstraints(),
@@ -434,7 +596,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                               )
                                             : const Icon(Icons.bolt, size: 14, color: Color(0xFF10B981)),
                                         label: Text(
-                                          isTesting ? 'Uji...' : 'Uji',
+                                          isTesting ? tr.testKeyBusy : tr.testKeyBtn,
                                           style: const TextStyle(
                                             color: Color(0xFF10B981),
                                             fontSize: 12,
@@ -497,7 +659,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   controller: _labelController,
                                   style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 13),
                                   decoration: InputDecoration(
-                                    hintText: 'Label akun (opsional, mis. Gmail Kantor)',
+                                    hintText: tr.accountLabelHint,
                                     hintStyle: const TextStyle(color: Color(0xFF475569), fontSize: 12.5),
                                     filled: true,
                                     fillColor: const Color(0xFF181B21),
@@ -522,7 +684,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     fontFamily: 'monospace',
                                   ),
                                   decoration: InputDecoration(
-                                    hintText: 'Tempel API Key Gemini di sini...',
+                                    hintText: tr.apiKeyInputHint,
                                     hintStyle: const TextStyle(
                                       color: Color(0xFF475569),
                                       fontFamily: 'sans-serif',
@@ -539,13 +701,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         IconButton(
-                                          tooltip: 'Tempel dari Clipboard',
+                                          tooltip: tr.pasteTooltip,
                                           icon: const Icon(Icons.paste_rounded, color: Color(0xFF10B981), size: 18),
                                           onPressed: _pasteFromClipboard,
                                         ),
                                         if (_apiKeyController.text.isNotEmpty)
                                           IconButton(
-                                            tooltip: 'Bersihkan',
+                                            tooltip: tr.clear,
                                             icon: const Icon(Icons.close, color: Color(0xFF94A3B8), size: 18),
                                             onPressed: () {
                                               _apiKeyController.clear();
@@ -567,18 +729,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           _apiKeyController.clear();
                                           setState(() => _showAddForm = false);
                                         },
-                                        child: const Text(
-                                          'Batal',
-                                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12.5),
+                                        child: Text(
+                                          tr.cancel,
+                                          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12.5),
                                         ),
                                       ),
                                     const SizedBox(width: 8),
                                     ElevatedButton.icon(
                                       onPressed: () => _addPendingKeyToList(showFeedback: true),
                                       icon: const Icon(Icons.add, size: 16),
-                                      label: const Text(
-                                        'Tambahkan',
-                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                      label: Text(
+                                        tr.addBtn,
+                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                                       ),
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: const Color(0xFF10B981),
@@ -599,9 +761,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             child: TextButton.icon(
                               onPressed: () => setState(() => _showAddForm = true),
                               icon: const Icon(Icons.add_circle_outline, size: 17, color: Color(0xFF10B981)),
-                              label: const Text(
-                                'Tambah API Key Cadangan',
-                                style: TextStyle(
+                              label: Text(
+                                tr.addBackupKeyBtn,
+                                style: const TextStyle(
                                   color: Color(0xFF10B981),
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
@@ -622,11 +784,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 24),
 
                   // AUTO-FALLBACK ENGINE INFO SECTION
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4, bottom: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
                     child: Text(
-                      'ENGINE AI OTOMATIS',
-                      style: TextStyle(
+                      tr.sectionAutoEngine,
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.2,
@@ -640,27 +802,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       color: const Color(0xFF181B21),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.auto_awesome, color: Color(0xFF10B981), size: 20),
-                        SizedBox(width: 12),
+                        const Icon(Icons.auto_awesome, color: Color(0xFF10B981), size: 20),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Routing & Auto-Fallback',
-                                style: TextStyle(
+                                tr.autoEngineTitle,
+                                style: const TextStyle(
                                   color: Color(0xFFF1F5F9),
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              SizedBox(height: 4),
+                              const SizedBox(height: 4),
                               Text(
-                                'HERZnote otomatis memilih engine tercepat dan berpindah jalur cadang secara otomatis',
-                                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.45),
+                                tr.autoEngineDesc,
+                                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.45),
                               ),
                             ],
                           ),
@@ -672,11 +834,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 24),
 
                   // AUDIO QUALITY SECTION
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4, bottom: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
                     child: Text(
-                      'KUALITAS REKAMAN AUDIO',
-                      style: TextStyle(
+                      tr.sectionAudioQuality,
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.2,
@@ -695,13 +857,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         RadioListTile<int>(
                           value: 16000,
                           groupValue: _selectedSampleRate,
-                          title: const Text(
-                            '16 kHz Mono (Direkomendasikan)',
-                            style: TextStyle(color: Color(0xFFF1F5F9), fontSize: 14, fontWeight: FontWeight.w600),
+                          title: Text(
+                            tr.quality16kTitle,
+                            style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14, fontWeight: FontWeight.w600),
                           ),
-                          subtitle: const Text(
-                            'Optimal untuk suara percakapan manusia (.m4a ~14MB/jam). Hemat memori & sangat cepat diunggah.',
-                            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                          subtitle: Text(
+                            tr.quality16kDesc,
+                            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                           ),
                           activeColor: const Color(0xFF10B981),
                           contentPadding: EdgeInsets.zero,
@@ -713,13 +875,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         RadioListTile<int>(
                           value: 44100,
                           groupValue: _selectedSampleRate,
-                          title: const Text(
-                            '44.1 kHz Studio',
-                            style: TextStyle(color: Color(0xFFF1F5F9), fontSize: 14, fontWeight: FontWeight.w600),
+                          title: Text(
+                            tr.quality44kTitle,
+                            style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14, fontWeight: FontWeight.w600),
                           ),
-                          subtitle: const Text(
-                            'Kualitas tinggi untuk ruangan besar atau banyak peserta (.m4a ~28MB/jam).',
-                            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                          subtitle: Text(
+                            tr.quality44kDesc,
+                            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                           ),
                           activeColor: const Color(0xFF10B981),
                           contentPadding: EdgeInsets.zero,
@@ -734,11 +896,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 24),
 
                   // PENCADANGAN & PEMULIHAN
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4, bottom: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
                     child: Text(
-                      'PENCADANGAN & PEMULIHAN',
-                      style: TextStyle(
+                      tr.sectionBackup,
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.2,
@@ -756,33 +918,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         InkWell(
                           borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
                           onTap: () => BackupService.exportBackup(context),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                             child: Row(
                               children: [
-                                Icon(Icons.cloud_upload_outlined, color: Color(0xFF10B981), size: 22),
-                                SizedBox(width: 14),
+                                const Icon(Icons.cloud_upload_outlined, color: Color(0xFF10B981), size: 22),
+                                const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'Cadangkan Riwayat (Backup)',
-                                        style: TextStyle(
+                                        tr.backupTitle,
+                                        style: const TextStyle(
                                           color: Color(0xFFF1F5F9),
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
                                         ),
                                       ),
-                                      SizedBox(height: 2),
+                                      const SizedBox(height: 2),
                                       Text(
-                                        'Kemas semua notulensi ke berkas .json untuk disimpan/dipindah',
-                                        style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                                        tr.backupSubtitle,
+                                        style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                                       ),
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.chevron_right, color: Color(0xFF64748B), size: 20),
+                                const Icon(Icons.chevron_right, color: Color(0xFF64748B), size: 20),
                               ],
                             ),
                           ),
@@ -793,33 +955,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onTap: () => BackupService.restoreBackup(context, onRestored: () {
                             if (mounted) setState(() {});
                           }),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                             child: Row(
                               children: [
-                                Icon(Icons.cloud_download_outlined, color: Color(0xFF38BDF8), size: 22),
-                                SizedBox(width: 14),
+                                const Icon(Icons.cloud_download_outlined, color: Color(0xFF38BDF8), size: 22),
+                                const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'Pulihkan Data (Restore)',
-                                        style: TextStyle(
+                                        tr.restoreTitle,
+                                        style: const TextStyle(
                                           color: Color(0xFFF1F5F9),
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
                                         ),
                                       ),
-                                      SizedBox(height: 2),
+                                      const SizedBox(height: 2),
                                       Text(
-                                        'Pilih berkas .json cadangan dengan opsi gabungkan data',
-                                        style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                                        tr.restoreSubtitle,
+                                        style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                                       ),
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.chevron_right, color: Color(0xFF64748B), size: 20),
+                                const Icon(Icons.chevron_right, color: Color(0xFF64748B), size: 20),
                               ],
                             ),
                           ),
@@ -844,9 +1006,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         elevation: 0,
                       ),
-                      child: const Text(
-                        'Simpan Pengaturan',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      child: Text(
+                        tr.saveSettingsBtn,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                     ),
                   ),

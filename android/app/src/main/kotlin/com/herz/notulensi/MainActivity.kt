@@ -53,8 +53,14 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "startRecordingService" -> {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    val title = call.argument<String>("title")
+                    val text = call.argument<String>("text")
+                    val channelName = call.argument<String>("channelName")
                     val intent = Intent(this, RecordingForegroundService::class.java).apply {
                         action = RecordingForegroundService.ACTION_START
+                        if (!title.isNullOrBlank()) putExtra(RecordingForegroundService.EXTRA_NOTIF_TITLE, title)
+                        if (!text.isNullOrBlank()) putExtra(RecordingForegroundService.EXTRA_NOTIF_TEXT, text)
+                        if (!channelName.isNullOrBlank()) putExtra(RecordingForegroundService.EXTRA_CHANNEL_NAME, channelName)
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         startForegroundService(intent)
@@ -94,6 +100,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "openPdfUri" -> {
                     val uriStr = call.argument<String>("uri")
+                    val chooserTitle = call.argument<String>("chooserTitle") ?: "Open PDF with"
                     if (uriStr.isNullOrEmpty()) {
                         result.error("INVALID_ARGS", "URI file kosong", null)
                         return@setMethodCallHandler
@@ -105,7 +112,7 @@ class MainActivity : FlutterActivity() {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(Intent.createChooser(intent, "Buka PDF dengan"))
+                        startActivity(Intent.createChooser(intent, chooserTitle))
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("OPEN_ERROR", e.message ?: "Tidak ada aplikasi pembuka PDF", null)
@@ -131,6 +138,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "openDocxUri" -> {
                     val uriStr = call.argument<String>("uri")
+                    val chooserTitle = call.argument<String>("chooserTitle") ?: "Open Word document with"
                     if (uriStr.isNullOrEmpty()) {
                         result.error("INVALID_ARGS", "URI file kosong", null)
                         return@setMethodCallHandler
@@ -145,7 +153,7 @@ class MainActivity : FlutterActivity() {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(Intent.createChooser(intent, "Buka Dokumen Word dengan"))
+                        startActivity(Intent.createChooser(intent, chooserTitle))
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("OPEN_ERROR", e.message ?: "Tidak ada aplikasi pembuka Word (.docx)", null)

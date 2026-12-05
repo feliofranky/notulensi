@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 import 'storage_service.dart';
 
@@ -14,13 +15,14 @@ class BackupService {
 
   /// Ekspor seluruh riwayat notulensi menjadi berkas JSON terstruktur
   static Future<void> exportBackup(BuildContext context) async {
+    final tr = AppStrings.of(context);
     final notes = await StorageService.loadNotes();
     if (notes.isEmpty) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF64748B),
-            content: Text('Belum ada riwayat notulensi untuk dicadangkan.'),
+          SnackBar(
+            backgroundColor: const Color(0xFF64748B),
+            content: Text(tr.backupEmptyMsg),
           ),
         );
       }
@@ -73,9 +75,9 @@ class BackupService {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Cadangkan Riwayat Notulensi',
-                style: TextStyle(
+              Text(
+                tr.backupSheetTitle,
+                style: const TextStyle(
                   color: Color(0xFFF1F5F9),
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -83,7 +85,7 @@ class BackupService {
               ),
               const SizedBox(height: 4),
               Text(
-                'Mengemas ${notes.length} notulensi ke dalam berkas cadangan resmi (.json).',
+                tr.backupSheetDesc(notes.length),
                 style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
               ),
               const SizedBox(height: 20),
@@ -102,7 +104,7 @@ class BackupService {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: const Color(0xFF10B981),
-                          content: Text('Cadangan disimpan ke Download: $backupFileName'),
+                          content: Text(tr.backupSavedToast(backupFileName)),
                         ),
                       );
                     }
@@ -111,7 +113,7 @@ class BackupService {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: const Color(0xFFEF4444),
-                          content: Text('Gagal menyimpan cadangan: $e'),
+                          content: Text(tr.backupSaveFailed(e.toString())),
                         ),
                       );
                     }
@@ -135,22 +137,22 @@ class BackupService {
                         child: const Icon(Icons.download_rounded, color: Color(0xFF38BDF8), size: 22),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Simpan ke Folder Download',
-                              style: TextStyle(
+                              tr.saveToDownloadsTitle,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Aman disimpan di memori internal HP',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.backupSavedDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),
@@ -171,15 +173,15 @@ class BackupService {
                   try {
                     await Share.shareXFiles(
                       [XFile(tempFilePath, mimeType: 'application/json')],
-                      subject: 'Cadangan Notulensi HERZnote',
-                      text: 'Berkas cadangan riwayat notulensi HERZnote (${notes.length} rapat).',
+                      subject: tr.backupShareSubject,
+                      text: tr.backupShareText(notes.length),
                     );
                   } catch (e) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: const Color(0xFFEF4444),
-                          content: Text('Gagal membagikan cadangan: $e'),
+                          content: Text(tr.backupShareFailed(e.toString())),
                         ),
                       );
                     }
@@ -203,22 +205,22 @@ class BackupService {
                         child: const Icon(Icons.share_rounded, color: Color(0xFF10B981), size: 22),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Bagikan Berkas Cadangan (.json)',
-                              style: TextStyle(
+                              tr.backupShareBtn,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Kirim ke HP lain via WA, Google Drive, Email, dll.',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.backupShareDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),
@@ -237,6 +239,7 @@ class BackupService {
 
   /// Memulihkan riwayat notulensi dari berkas JSON yang dipilih
   static Future<void> restoreBackup(BuildContext context, {required VoidCallback onRestored}) async {
+    final tr = AppStrings.of(context);
     try {
       final jsonString = await _filesChannel.invokeMethod<String>('pickBackupFile');
       if (jsonString == null || jsonString.isEmpty) {
@@ -249,9 +252,9 @@ class BackupService {
           parsed['notes'] is! List) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: Color(0xFFEF4444),
-              content: Text('Format tidak valid. Pilih berkas cadangan resmi HERZnote (.json).'),
+            SnackBar(
+              backgroundColor: const Color(0xFFEF4444),
+              content: Text(tr.restoreInvalidFormat),
             ),
           );
         }
@@ -271,9 +274,9 @@ class BackupService {
       if (backupNotes.isEmpty) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: Color(0xFFEF4444),
-              content: Text('Berkas cadangan tidak memuat data notulensi yang dapat dipulihkan.'),
+            SnackBar(
+              backgroundColor: const Color(0xFFEF4444),
+              content: Text(tr.restoreEmptyData),
             ),
           );
         }
@@ -288,22 +291,22 @@ class BackupService {
         builder: (dialogCtx) => AlertDialog(
           backgroundColor: const Color(0xFF181B21),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text(
-            'Pulihkan Notulensi',
-            style: TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold, fontSize: 17),
+          title: Text(
+            tr.restoreDialogTitle,
+            style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold, fontSize: 17),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Ditemukan ${backupNotes.length} notulensi dalam berkas cadangan.',
+                tr.restoreFoundCount(backupNotes.length),
                 style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 14),
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Pilih metode pemulihan data:',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+              Text(
+                tr.restoreChooseMethod,
+                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
               ),
               const SizedBox(height: 16),
 
@@ -319,16 +322,16 @@ class BackupService {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFF10B981)),
                   ),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.merge_type_rounded, size: 18, color: Color(0xFF10B981)),
-                          SizedBox(width: 8),
+                          const Icon(Icons.merge_type_rounded, size: 18, color: Color(0xFF10B981)),
+                          const SizedBox(width: 8),
                           Text(
-                            'Gabungkan (Disarankan)',
-                            style: TextStyle(
+                            tr.restoreMergeTitle,
+                            style: const TextStyle(
                               color: Color(0xFF10B981),
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
@@ -336,10 +339,10 @@ class BackupService {
                           ),
                         ],
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
-                        'Menambahkan data cadangan tanpa menghapus riwayat notulensi yang ada di HP sekarang.',
-                        style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                        tr.restoreMergeDesc,
+                        style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
                       ),
                     ],
                   ),
@@ -360,16 +363,16 @@ class BackupService {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFF334155)),
                   ),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.swap_horiz_rounded, size: 18, color: Color(0xFFF87171)),
-                          SizedBox(width: 8),
+                          const Icon(Icons.swap_horiz_rounded, size: 18, color: Color(0xFFF87171)),
+                          const SizedBox(width: 8),
                           Text(
-                            'Ganti Semua Data',
-                            style: TextStyle(
+                            tr.restoreReplaceTitle,
+                            style: const TextStyle(
                               color: Color(0xFFF87171),
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
@@ -377,10 +380,10 @@ class BackupService {
                           ),
                         ],
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
-                        'Menghapus riwayat yang ada di HP saat ini dan menggantinya dengan data cadangan.',
-                        style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                        tr.restoreReplaceDesc,
+                        style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
                       ),
                     ],
                   ),
@@ -391,7 +394,7 @@ class BackupService {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogCtx, 'cancel'),
-              child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+              child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
             ),
           ],
         ),
@@ -406,7 +409,7 @@ class BackupService {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               backgroundColor: const Color(0xFF10B981),
-              content: Text('Berhasil memulihkan ${backupNotes.length} notulensi.'),
+              content: Text(tr.restoreSuccessReplace(backupNotes.length)),
             ),
           );
         }
@@ -439,9 +442,7 @@ class BackupService {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               backgroundColor: const Color(0xFF10B981),
-              content: Text(
-                'Pemulihan selesai: $addedCount notulensi baru ditambahkan, $updatedCount diperbarui.',
-              ),
+              content: Text(tr.restoreSuccessMerge(addedCount, updatedCount)),
             ),
           );
         }
@@ -451,7 +452,7 @@ class BackupService {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFFEF4444),
-            content: Text('Gagal memulihkan cadangan: $e'),
+            content: Text(tr.restoreFailedMsg(e.toString())),
           ),
         );
       }

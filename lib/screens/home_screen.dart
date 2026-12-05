@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 import '../services/audio_export_service.dart';
 import '../services/docx_service.dart';
 import '../services/pdf_service.dart';
 import '../services/storage_service.dart';
+import '../widgets/welcome_onboarding_sheet.dart';
 import 'processing_screen.dart';
 import 'recording_screen.dart';
 import 'result_screen.dart';
@@ -30,6 +32,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _onboardingChecked = false;
 
   @override
   void initState() {
@@ -55,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _refreshData() async {
     final notes = await StorageService.loadNotes();
     final key = await StorageService.getApiKey();
+    final onboardingSeen = await StorageService.hasSeenOnboarding();
 
     if (mounted) {
       setState(() {
@@ -62,6 +66,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _apiKey = key;
         _isLoading = false;
       });
+      if (!_onboardingChecked && key.isEmpty && !onboardingSeen) {
+        _onboardingChecked = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            WelcomeOnboardingSheet.show(
+              context,
+              onOpenSettings: _openSettings,
+            );
+          }
+        });
+      } else {
+        _onboardingChecked = true;
+      }
     }
   }
 
@@ -79,6 +96,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _importAudioFile() async {
+    final tr = AppStrings.of(context);
     try {
       final dir = await getApplicationDocumentsDirectory();
       final recordingsDir = Directory(p.join(dir.path, 'recordings'));
@@ -94,18 +112,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (result == null || !mounted) return;
 
       final audioPath = (result['path'] ?? '').toString();
-      final originalName = (result['name'] ?? 'Audio Impor').toString();
+      final originalName = (result['name'] ?? tr.importedAudioDefaultTitle).toString();
       final durationSec = (result['durationSeconds'] is int) ? result['durationSeconds'] as int : 0;
 
       if (audioPath.isEmpty || !File(audioPath).existsSync()) {
-        throw Exception('File audio gagal diimpor.');
+        throw Exception(tr.importFailedFile);
       }
 
       final cleanTitle = originalName.replaceAll(RegExp(r'\.[^.]+$'), '').trim();
       final now = DateTime.now();
       final draft = MeetingNote(
         id: now.millisecondsSinceEpoch.toString(),
-        title: cleanTitle.isEmpty ? 'Audio Impor' : cleanTitle,
+        title: cleanTitle.isEmpty ? tr.importedAudioDefaultTitle : cleanTitle,
         date: now,
         durationSeconds: durationSec,
         audioPath: audioPath,
@@ -132,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFFEF4444),
-            content: Text('Gagal mengimpor audio: ${e.toString().replaceAll("Exception: ", "")}'),
+            content: Text(tr.importFailedMsg(e.toString().replaceAll("Exception: ", ""))),
           ),
         );
       }
@@ -140,23 +158,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _deleteNote(MeetingNote note) async {
+    final tr = AppStrings.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF181B21),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          note.isDraft ? 'Hapus Draft?' : 'Hapus Notulensi?',
+          tr.deleteConfirmTitle(note.isDraft),
           style: const TextStyle(color: Color(0xFFF1F5F9), fontWeight: FontWeight.bold),
         ),
         content: Text(
-          '"${note.title}" beserta seluruh berkas audio fisiknya akan dihapus permanen dari HP.',
+          tr.deleteConfirmBody(note.title),
           style: const TextStyle(color: Color(0xFF94A3B8), height: 1.4),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF94A3B8))),
+            child: Text(tr.cancel, style: const TextStyle(color: Color(0xFF94A3B8))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -166,7 +185,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               elevation: 0,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus Bersih'),
+            child: Text(tr.deletePermanently),
           ),
         ],
       ),
@@ -177,10 +196,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _refreshData();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF181B21),
-            content: Text('Data dan berkas audio berhasil dihapus bersih.'),
-            duration: Duration(seconds: 2),
+          SnackBar(
+            backgroundColor: const Color(0xFF181B21),
+            content: Text(tr.deleteSuccess),
+            duration: const Duration(seconds: 2),
           ),
         );
       }
@@ -188,12 +207,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _copyWa(MeetingNote note) {
+    final tr = AppStrings.of(context);
     Clipboard.setData(ClipboardData(text: note.toWhatsAppFormat()));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        backgroundColor: Color(0xFF10B981),
-        content: Text('Format WhatsApp berhasil disalin!'),
-        duration: Duration(seconds: 2),
+      SnackBar(
+        backgroundColor: const Color(0xFF10B981),
+        content: Text(tr.waCopied),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
@@ -224,6 +244,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     final hasKey = _apiKey.isNotEmpty;
     final visibleNotes = _filteredNotes;
 
@@ -238,9 +259,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 autofocus: true,
                 onChanged: (v) => setState(() => _searchQuery = v),
                 style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 15),
-                decoration: const InputDecoration(
-                  hintText: 'Cari judul, keputusan, atau PIC...',
-                  hintStyle: TextStyle(color: Color(0xFF64748B), fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: tr.searchHint,
+                  hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 14),
                   border: InputBorder.none,
                   isDense: true,
                 ),
@@ -258,7 +279,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                   Text(
-                    'Notulensi Rapat AI',
+                    tr.appSubtitle,
                     style: TextStyle(
                       fontSize: 12,
                       color: const Color(0xFF94A3B8).withOpacity(0.8),
@@ -269,7 +290,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         actions: _isSearching
             ? [
                 IconButton(
-                  tooltip: 'Tutup Pencarian',
+                  tooltip: tr.closeSearchTooltip,
                   icon: const Icon(Icons.close, color: Color(0xFFF1F5F9)),
                   onPressed: () {
                     setState(() {
@@ -283,17 +304,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : [
                 if (_notes.isNotEmpty)
                   IconButton(
-                    tooltip: 'Cari Riwayat',
+                    tooltip: tr.searchHistoryTooltip,
                     icon: const Icon(Icons.search, color: Color(0xFFF1F5F9), size: 22),
                     onPressed: () => setState(() => _isSearching = true),
                   ),
                 IconButton(
-                  tooltip: 'Import Audio',
+                  tooltip: tr.importAudioTooltip,
                   icon: const Icon(Icons.audio_file_outlined, color: Color(0xFFF1F5F9), size: 22),
                   onPressed: _importAudioFile,
                 ),
                 IconButton(
-                  tooltip: 'Pengaturan',
+                  tooltip: tr.settingsTooltip,
                   icon: const Icon(Icons.settings_outlined, color: Color(0xFFF1F5F9), size: 22),
                   onPressed: _openSettings,
                 ),
@@ -322,7 +343,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      hasKey ? 'Ready' : 'API Key Belum Diisi',
+                      hasKey ? tr.statusReady : tr.statusApiKeyMissing,
                       style: TextStyle(
                         color: hasKey ? const Color(0xFF94A3B8) : const Color(0xFFF87171),
                         fontSize: 12,
@@ -344,10 +365,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
                   : _notes.isEmpty
-                      ? _buildEmptyState()
+                      ? _buildEmptyState(tr)
                       : visibleNotes.isEmpty
-                          ? _buildSearchEmptyState()
-                          : _buildNotesList(visibleNotes),
+                          ? _buildSearchEmptyState(tr)
+                          : _buildNotesList(visibleNotes, tr),
             ),
           ],
         ),
@@ -364,9 +385,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             icon: const Icon(Icons.mic, size: 18),
-            label: const Text(
-              'Mulai Rekam',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+            label: Text(
+              tr.startRecording,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
             ),
           ),
         ),
@@ -374,7 +395,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildSearchEmptyState() {
+  Widget _buildSearchEmptyState(AppStringsData tr) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -384,7 +405,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             const Icon(Icons.search_off, size: 42, color: Color(0xFF475569)),
             const SizedBox(height: 12),
             Text(
-              'Tidak ditemukan hasil untuk "$_searchQuery"',
+              tr.noSearchResults(_searchQuery),
               textAlign: TextAlign.center,
               style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
             ),
@@ -394,7 +415,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(AppStringsData tr) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32.0),
@@ -414,19 +435,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
-              'Belum Ada Notulensi',
-              style: TextStyle(
+            Text(
+              tr.emptyStateTitle,
+              style: const TextStyle(
                 color: Color(0xFFF1F5F9),
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Posisikan perangkat di tengah meja dan tekan tombol "Mulai Rekam" saat rapat dimulai, atau impor file audio dari menu di atas.',
+            Text(
+              tr.emptyStateDesc,
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 color: Color(0xFF94A3B8),
                 fontSize: 13,
                 height: 1.5,
@@ -438,7 +459,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildNotesList(List<MeetingNote> list) {
+  Widget _buildNotesList(List<MeetingNote> list, AppStringsData tr) {
     return RefreshIndicator(
       color: const Color(0xFF10B981),
       backgroundColor: const Color(0xFF181B21),
@@ -502,66 +523,66 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             },
                             itemBuilder: (context) => [
                               if (note.isDraft)
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'process',
                                   child: Row(
                                     children: [
-                                      Icon(Icons.play_arrow_rounded, size: 18, color: Color(0xFF10B981)),
-                                      SizedBox(width: 8),
-                                      Text('Proses Sekarang', style: TextStyle(color: Color(0xFFF1F5F9))),
+                                      const Icon(Icons.play_arrow_rounded, size: 18, color: Color(0xFF10B981)),
+                                      const SizedBox(width: 8),
+                                      Text(tr.processNow, style: const TextStyle(color: Color(0xFFF1F5F9))),
                                     ],
                                   ),
                                 )
                               else ...[
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'copy',
                                   child: Row(
                                     children: [
-                                      Icon(Icons.copy, size: 16, color: Color(0xFF34D399)),
-                                      SizedBox(width: 8),
-                                      Text('Salin Format WA', style: TextStyle(color: Color(0xFFF1F5F9))),
+                                      const Icon(Icons.copy, size: 16, color: Color(0xFF34D399)),
+                                      const SizedBox(width: 8),
+                                      Text(tr.copyWaFormat, style: const TextStyle(color: Color(0xFFF1F5F9))),
                                     ],
                                   ),
                                 ),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'word',
                                   child: Row(
                                     children: [
-                                      Icon(Icons.description_outlined, size: 16, color: Color(0xFF60A5FA)),
-                                      SizedBox(width: 8),
-                                      Text('Ekspor Word (.docx)', style: TextStyle(color: Color(0xFFF1F5F9))),
+                                      const Icon(Icons.description_outlined, size: 16, color: Color(0xFF60A5FA)),
+                                      const SizedBox(width: 8),
+                                      Text(tr.exportWordMenu, style: const TextStyle(color: Color(0xFFF1F5F9))),
                                     ],
                                   ),
                                 ),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'pdf',
                                   child: Row(
                                     children: [
-                                      Icon(Icons.picture_as_pdf_outlined, size: 16, color: Color(0xFF93C5FD)),
-                                      SizedBox(width: 8),
-                                      Text('Ekspor PDF', style: TextStyle(color: Color(0xFFF1F5F9))),
+                                      const Icon(Icons.picture_as_pdf_outlined, size: 16, color: Color(0xFF93C5FD)),
+                                      const SizedBox(width: 8),
+                                      Text(tr.exportPdfMenu, style: const TextStyle(color: Color(0xFFF1F5F9))),
                                     ],
                                   ),
                                 ),
                               ],
                               if (note.audioPath != null && File(note.audioPath!).existsSync())
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'audio',
                                   child: Row(
                                     children: [
-                                      Icon(Icons.audio_file_outlined, size: 16, color: Color(0xFFFBBF24)),
-                                      SizedBox(width: 8),
-                                      Text('Ekspor / Bagikan Audio', style: TextStyle(color: Color(0xFFF1F5F9))),
+                                      const Icon(Icons.audio_file_outlined, size: 16, color: Color(0xFFFBBF24)),
+                                      const SizedBox(width: 8),
+                                      Text(tr.exportAudioMenu, style: const TextStyle(color: Color(0xFFF1F5F9))),
                                     ],
                                   ),
                                 ),
-                              const PopupMenuItem(
+                              PopupMenuItem(
                                 value: 'delete',
                                 child: Row(
                                   children: [
-                                    Icon(Icons.delete_outline, size: 16, color: Color(0xFFF87171)),
-                                    SizedBox(width: 8),
-                                    Text('Hapus', style: TextStyle(color: Color(0xFFF87171))),
+                                    const Icon(Icons.delete_outline, size: 16, color: Color(0xFFF87171)),
+                                    const SizedBox(width: 8),
+                                    Text(tr.delete, style: const TextStyle(color: Color(0xFFF87171))),
                                   ],
                                 ),
                               ),
@@ -598,14 +619,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 color: const Color(0xFF2B2214),
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.hourglass_top_rounded, size: 12, color: Color(0xFFF59E0B)),
-                                  SizedBox(width: 5),
+                                  const Icon(Icons.hourglass_top_rounded, size: 12, color: Color(0xFFF59E0B)),
+                                  const SizedBox(width: 5),
                                   Text(
-                                    'Draft - Menunggu Diproses',
-                                    style: TextStyle(
+                                    tr.draftBadgeText,
+                                    style: const TextStyle(
                                       color: Color(0xFFFCD34D),
                                       fontSize: 11,
                                       fontWeight: FontWeight.w500,
@@ -622,9 +643,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               icon: const Icon(Icons.auto_awesome, size: 14, color: Color(0xFF10B981)),
-                              label: const Text(
-                                'Proses',
-                                style: TextStyle(
+                              label: Text(
+                                tr.processBtn,
+                                style: const TextStyle(
                                   color: Color(0xFF10B981),
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
@@ -651,7 +672,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     const Icon(Icons.gavel, size: 12, color: Color(0xFF10B981)),
                                     const SizedBox(width: 5),
                                     Text(
-                                      '${note.decisions.length} Keputusan',
+                                      tr.decisionsCountBadge(note.decisions.length),
                                       style: const TextStyle(
                                         color: Color(0xFF6EE7B7),
                                         fontSize: 11,
@@ -674,7 +695,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     const Icon(Icons.task_alt, size: 12, color: Color(0xFF38BDF8)),
                                     const SizedBox(width: 5),
                                     Text(
-                                      '${note.actionItems.length} Action Items',
+                                      tr.actionItemsCountBadge(note.actionItems.length),
                                       style: const TextStyle(
                                         color: Color(0xFF93C5FD),
                                         fontSize: 11,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
@@ -22,7 +23,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
   bool _isProcessing = true;
   int _elapsedSeconds = 0;
   Timer? _timer;
-  String _statusText = 'Menyiapkan berkas audio...';
+  String _statusText = AppStrings.current.stepPreparingAudio;
   String? _errorMessage;
 
   @override
@@ -32,12 +33,13 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
   }
 
   Future<void> _startProcessing() async {
+    final tr = AppStrings.current;
     final apiKeys = await StorageService.getApiKeys();
     if (apiKeys.isEmpty) {
       if (mounted) {
         setState(() {
           _isProcessing = false;
-          _errorMessage = 'API Key belum diatur. Silakan isi API Key di menu Pengaturan lalu coba lagi.';
+          _errorMessage = tr.errNoApiKeyDraft;
         });
       }
       return;
@@ -48,7 +50,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
       if (mounted) {
         setState(() {
           _isProcessing = false;
-          _errorMessage = 'Berkas audio untuk draft ini tidak ditemukan di penyimpanan perangkat.';
+          _errorMessage = tr.errDraftAudioMissing;
         });
       }
       return;
@@ -58,7 +60,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
       _isProcessing = true;
       _errorMessage = null;
       _elapsedSeconds = 0;
-      _statusText = 'Menyiapkan berkas audio...';
+      _statusText = tr.stepPreparingAudio;
     });
 
     _timer?.cancel();
@@ -127,12 +129,13 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     return Scaffold(
       backgroundColor: const Color(0xFF0F1115),
       appBar: _isProcessing
           ? null
           : AppBar(
-              title: const Text('Proses Draft', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              title: Text(tr.processDraftTitle, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               backgroundColor: const Color(0xFF181B21),
               foregroundColor: const Color(0xFFF1F5F9),
               elevation: 0,
@@ -140,13 +143,13 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-          child: _isProcessing ? _buildLoadingBody() : _buildErrorBody(),
+          child: _isProcessing ? _buildLoadingBody(tr) : _buildErrorBody(tr),
         ),
       ),
     );
   }
 
-  Widget _buildLoadingBody() {
+  Widget _buildLoadingBody(AppStringsData tr) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -160,9 +163,9 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
           ),
         ),
         const SizedBox(height: 32),
-        const Text(
-          'Menyusun Notulensi...',
-          style: TextStyle(
+        Text(
+          tr.creatingMinutesTitle,
+          style: const TextStyle(
             color: Color(0xFFF1F5F9),
             fontSize: 22,
             fontWeight: FontWeight.bold,
@@ -185,10 +188,10 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
             color: const Color(0xFF181B21),
             borderRadius: BorderRadius.circular(14),
           ),
-          child: const Text(
-            'Sistem sedang menganalisis rekaman, menyaring percakapan, dan merangkum poin keputusan beserta tindak lanjutnya secara otomatis.',
+          child: Text(
+            tr.creatingMinutesDesc,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.5),
+            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.5),
           ),
         ),
         const Spacer(),
@@ -199,9 +202,9 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
             Navigator.pop(context, true);
           },
           icon: const Icon(Icons.bookmark_border, size: 16, color: Color(0xFF94A3B8)),
-          label: const Text(
-            'Simpan di Draft & Kembali',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+          label: Text(
+            tr.keepInDraftAndBack,
+            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
           ),
         ),
         const SizedBox(height: 12),
@@ -209,7 +212,12 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     );
   }
 
-  Widget _buildErrorBody() {
+  Widget _buildErrorBody(AppStringsData tr) {
+    final errLower = (_errorMessage ?? '').toLowerCase();
+    final showSettingsShortcut = errLower.contains('api key') ||
+        errLower.contains('kuota') ||
+        errLower.contains('quota');
+
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -222,9 +230,9 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
           child: const Icon(Icons.error_outline, size: 42, color: Color(0xFFF87171)),
         ),
         const SizedBox(height: 20),
-        const Text(
-          'Belum Dapat Memproses',
-          style: TextStyle(color: Color(0xFFF1F5F9), fontSize: 18, fontWeight: FontWeight.bold),
+        Text(
+          tr.cannotProcessYet,
+          style: const TextStyle(color: Color(0xFFF1F5F9), fontSize: 18, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 10),
         Container(
@@ -235,7 +243,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
             borderRadius: BorderRadius.circular(14),
           ),
           child: Text(
-            _errorMessage ?? 'Terjadi kendala saat memproses audio.',
+            _errorMessage ?? tr.genericProcessError,
             textAlign: TextAlign.center,
             style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 13, height: 1.5),
           ),
@@ -247,7 +255,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
           child: ElevatedButton.icon(
             onPressed: _startProcessing,
             icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('Coba Lagi Sekarang', style: TextStyle(fontWeight: FontWeight.bold)),
+            label: Text(tr.retryNow, style: const TextStyle(fontWeight: FontWeight.bold)),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF10B981),
               foregroundColor: Colors.white,
@@ -257,16 +265,16 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        if (_errorMessage?.contains('API Key') == true || _errorMessage?.contains('kuota') == true)
+        if (showSettingsShortcut)
           TextButton(
             onPressed: () {
               Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
             },
-            child: const Text('Buka Pengaturan', style: TextStyle(color: Color(0xFF10B981))),
+            child: Text(tr.openSettings, style: const TextStyle(color: Color(0xFF10B981))),
           ),
         TextButton(
           onPressed: () => Navigator.pop(context, true),
-          child: const Text('Biarkan di Draft & Kembali', style: TextStyle(color: Color(0xFF94A3B8))),
+          child: Text(tr.leaveInDraftAndBack, style: const TextStyle(color: Color(0xFF94A3B8))),
         ),
       ],
     );

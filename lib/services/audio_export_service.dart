@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
+import '../l10n/app_strings.dart';
 import '../models/meeting_note.dart';
 
 class AudioExportService {
@@ -50,13 +51,14 @@ class AudioExportService {
 
   /// Tampilkan sheet ekspor/bagikan berkas audio asli (.wav / .m4a / dll)
   static Future<void> showAudioExportSheet(BuildContext context, MeetingNote note) async {
+    final tr = AppStrings.of(context);
     final audioPath = note.audioPath;
     if (audioPath == null || audioPath.isEmpty || !File(audioPath).existsSync()) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF26191B),
-            content: Text('Berkas rekaman audio tidak ditemukan di perangkat.'),
+          SnackBar(
+            backgroundColor: const Color(0xFF26191B),
+            content: Text(tr.audioNotFound),
           ),
         );
       }
@@ -98,9 +100,9 @@ class AudioExportService {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Ekspor Berkas Audio Asli',
-                style: TextStyle(
+              Text(
+                tr.audioSheetTitle,
+                style: const TextStyle(
                   color: Color(0xFFF1F5F9),
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -108,7 +110,7 @@ class AudioExportService {
               ),
               const SizedBox(height: 4),
               Text(
-                'Format ${ext.replaceFirst('.', '').toUpperCase()} ($sizeLabel) - ${note.formattedDuration}',
+                '${ext.replaceFirst('.', '').toUpperCase()} ($sizeLabel) - ${note.formattedDuration}',
                 style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
               ),
               const SizedBox(height: 20),
@@ -120,10 +122,10 @@ class AudioExportService {
                   Navigator.pop(sheetCtx);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        backgroundColor: Color(0xFF181B21),
-                        content: Text('Menyalin berkas audio ke folder Download...'),
-                        duration: Duration(seconds: 2),
+                      SnackBar(
+                        backgroundColor: const Color(0xFF181B21),
+                        content: Text(tr.audioCopyingMsg),
+                        duration: const Duration(seconds: 2),
                       ),
                     );
                   }
@@ -137,7 +139,7 @@ class AudioExportService {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: const Color(0xFF10B981),
-                          content: Text('Audio disimpan ke Download: $fileName'),
+                          content: Text(tr.audioSavedMsg(fileName)),
                         ),
                       );
                     }
@@ -146,7 +148,7 @@ class AudioExportService {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: const Color(0xFFEF4444),
-                          content: Text('Gagal menyimpan audio: $e'),
+                          content: Text(tr.audioSaveFailed(e.toString())),
                         ),
                       );
                     }
@@ -169,22 +171,22 @@ class AudioExportService {
                         child: const Icon(Icons.download_rounded, color: Color(0xFF10B981), size: 22),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Simpan ke Folder Download',
-                              style: TextStyle(
+                              tr.saveToDownloadsTitle,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Direkomendasikan untuk file rekaman besar agar mudah dipindahkan',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.audioSaveDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),
@@ -204,14 +206,14 @@ class AudioExportService {
                   try {
                     await Share.shareXFiles(
                       [XFile(audioPath, mimeType: mimeType, name: fileName)],
-                      text: 'Rekaman Audio Rapat: ${note.title}',
+                      text: tr.audioShareText(note.title),
                     );
                   } catch (e) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: const Color(0xFFEF4444),
-                          content: Text('Gagal membagikan audio: $e'),
+                          content: Text(tr.audioShareFailed(e.toString())),
                         ),
                       );
                     }
@@ -234,22 +236,22 @@ class AudioExportService {
                         child: const Icon(Icons.share_outlined, color: Color(0xFF38BDF8), size: 22),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Bagikan ke Aplikasi Lain',
-                              style: TextStyle(
+                              tr.audioShareTitle,
+                              style: const TextStyle(
                                 color: Color(0xFFF1F5F9),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Kirim via Quick Share, Google Drive, Telegram, atau lainnya',
-                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                              tr.audioShareDesc,
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                             ),
                           ],
                         ),

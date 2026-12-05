@@ -255,20 +255,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? const Color(0xFF10B981) : const Color(0xFF0F1115),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: selected ? Colors.white : const Color(0xFF94A3B8),
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                color: selected ? Colors.white : const Color(0xFF94A3B8),
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+              ),
             ),
           ),
         ),

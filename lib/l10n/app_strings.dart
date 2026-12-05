@@ -22,10 +22,11 @@ class AppStrings {
 
   static AppStringsData get current => isEn ? _en : _id;
 
+  /// Subscribe the calling widget to [uiLocaleNotifier] via [AppLocaleScope]
+  /// and return the resolved strings directly without relying on MaterialApp's
+  /// default [Localizations] delegate (which only includes 'en').
   static AppStringsData of(BuildContext context) {
-    final code = Localizations.maybeLocaleOf(context)?.languageCode;
-    if (code == langId) return _id;
-    if (code == langEn) return _en;
+    context.dependOnInheritedWidgetOfExactType<AppLocaleScope>();
     return current;
   }
 
@@ -50,6 +51,14 @@ class AppStrings {
 
   static final AppStringsData _en = AppStringsData(isEn: true);
   static final AppStringsData _id = AppStringsData(isEn: false);
+}
+
+class AppLocaleScope extends InheritedNotifier<ValueNotifier<String>> {
+  const AppLocaleScope({
+    super.key,
+    required ValueNotifier<String> notifier,
+    required super.child,
+  }) : super(notifier: notifier);
 }
 
 class AppStringsData {
@@ -281,15 +290,17 @@ class AppStringsData {
   String get settingsTitle => isEn ? 'Settings' : 'Pengaturan';
   String get sectionLanguage => isEn ? 'LANGUAGE & AI OUTPUT' : 'BAHASA & OUTPUT AI';
   String get appLanguageLabel => isEn ? 'App Language' : 'Bahasa Aplikasi';
-  String get appLanguageDesc => isEn ? 'Controls all menus, buttons, and document labels' : 'Mengatur bahasa tampilan menu & dokumen';
-  String get langOptionSystem => isEn ? 'System Default' : 'Ikut Sistem HP';
+  String get appLanguageDesc => isEn
+      ? 'Controls all menus, buttons, and exported documents'
+      : 'Mengatur bahasa menu, tombol, dan dokumen ekspor';
+  String get langOptionSystem => isEn ? 'System' : 'Sistem';
   String get langOptionEn => 'English';
   String get langOptionId => 'Indonesia';
   String get aiLanguageLabel => isEn ? 'AI Minutes Language' : 'Bahasa Hasil Notulensi AI';
   String get aiLanguageDesc => isEn
-      ? 'Output language for generated titles, summaries, and decisions'
-      : 'Bahasa output judul, ringkasan, keputusan & alur rapat';
-  String get aiLangOptionAuto => isEn ? 'Match Audio (Auto)' : 'Sesuai Audio (Otomatis)';
+      ? 'Follows the spoken audio automatically, or locks output language'
+      : 'Otomatis ikuti bahasa audio, atau pilih bahasa hasil tetap';
+  String get aiLangOptionAuto => isEn ? 'Auto (Audio)' : 'Sesuai Audio';
   String get aiLangOptionEn => 'English';
   String get aiLangOptionId => 'Indonesia';
 

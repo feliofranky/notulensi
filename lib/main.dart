@@ -33,13 +33,11 @@ class HerzNoteApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<String>(
-      valueListenable: AppStrings.uiLocaleNotifier,
-      builder: (context, localeCode, _) {
-        return MaterialApp(
-          title: 'HerzNote',
-          locale: Locale(localeCode),
-          debugShowCheckedModeBanner: false,
+    return AppLocaleScope(
+      notifier: AppStrings.uiLocaleNotifier,
+      child: MaterialApp(
+        title: 'HerzNote',
+        debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
@@ -67,9 +65,8 @@ class HerzNoteApp extends StatelessWidget {
         ),
         dividerColor: const Color(0xFF262A34),
       ),
-          home: const HomeScreen(),
-        );
-      },
+      home: const HomeScreen(),
+      ),
     );
   }
 }
